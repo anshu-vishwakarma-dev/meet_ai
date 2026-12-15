@@ -1,0 +1,54 @@
+.mm-auth-shell {
+    min-height: 100vh;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    background: var(--mm-bg);
+}
+
+.mm-auth-brand-pane {
+    background: linear-gradient(155deg, #0F172A 0%, #1E1B4B 55%, #312E81 100%);
+    color: #FFFFFF;
+    padding: 48px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    position: relative;
+    overflow: hidden;
+}
+
+.mm-auth-brand-pane::after {
+    content: '';
+    position: absolute;
+    width: 420px;
+    height: 420px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(139, 92, 246, 0.35), transparent 70%);
+    bottom: -140px;
+    right: -120px;
+}
+
+.mm-auth-form-pane {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 36px 24px;
+}
+
+.mm-auth-card {
+    width: 100%;
+    max-width: 440px;
+    background: var(--mm-card);
+    border: 1px solid var(--mm-border);
+    border-radius: 16px;
+    padding: 34px;
+    box-shadow: var(--mm-shadow-md);
+}
+
+@media (max-width: 991.98px) {
+    .mm-auth-shell {
+        grid-template-columns: 1fr;
+    }
+    .mm-auth-brand-pane {
+        display: none;
+    }
+}

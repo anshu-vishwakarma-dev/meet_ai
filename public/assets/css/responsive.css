@@ -1,0 +1,61 @@
+@media (max-width: 1199.98px) {
+    .mm-video-grid.grid-many {
+        grid-template-columns: repeat(2, 1fr);
+    }
+    .mm-room-panel {
+        width: 310px;
+    }
+}
+
+@media (max-width: 991.98px) {
+    .mm-sidebar {
+        transform: translateX(-100%);
+        width: var(--mm-sidebar-w) !important;
+    }
+    .mm-sidebar.mobile-open {
+        transform: translateX(0);
+    }
+    .mm-main-wrapper {
+        margin-left: 0 !important;
+    }
+    .mm-topbar {
+        padding: 0 16px;
+    }
+    .mm-content {
+        padding: 16px;
+    }
+    .mm-topbar-search {
+        display: none;
+    }
+    .mm-room-panel {
+        position: fixed;
+        top: 60px;
+        right: 0;
+        bottom: 76px;
+        width: 100%;
+        max-width: 380px;
+        z-index: 60;
+        border-radius: 0;
+    }
+}
+
+@media (max-width: 767.98px) {
+    .mm-video-grid.grid-2,
+    .mm-video-grid.grid-4,
+    .mm-video-grid.grid-many {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto;
+    }
+    .mm-room-controls {
+        padding: 0 10px;
+        height: 68px;
+        overflow-x: auto;
+    }
+    .mm-ctrl-btn {
+        width: 40px;
+        height: 40px;
+    }
+    .mm-cal-month-grid {
+        grid-template-columns: repeat(1, 1fr);
+    }
+}
