@@ -1,10 +1,14 @@
 <?php
 $user = current_user();
+$guestName = $user['name'] ?? 'Guest';
+$guestInitials = $user ? $user['avatar_initials'] : 'GU';
+$targetJoinUrl = $joinUrl ?? url('/meeting-room/live?id=' . $meeting['id']);
+$targetCancelUrl = $cancelUrl ?? url($user ? '/meetings' : '/');
 $pageScripts = ['js/meeting-room.js'];
 ?>
 <div class="min-vh-100 d-flex flex-column justify-content-center align-items-center p-3 p-md-4" style="background:#0B0F1A;">
     <div class="w-100 mb-4 d-flex align-items-center justify-content-between" style="max-width:980px;">
-        <a href="<?= e(url('/dashboard')) ?>" class="d-flex align-items-center gap-2 text-white text-decoration-none">
+        <a href="<?= e($targetCancelUrl) ?>" class="d-flex align-items-center gap-2 text-white text-decoration-none">
             <span class="mm-brand-mark"><i data-lucide="brain-circuit" style="width:18px;height:18px;"></i></span>
             <span style="font-family:Manrope,sans-serif;font-weight:800;font-size:18px;">MeetMind AI</span>
         </a>
@@ -32,7 +36,7 @@ $pageScripts = ['js/meeting-room.js'];
                 <div class="position-relative rounded-4 overflow-hidden d-flex align-items-center justify-content-center" style="background:#0F172A;height:340px;border:1px solid rgba(148,163,184,0.2);">
                     <video id="prejoinVideo" autoplay muted playsinline class="w-100 h-100 d-none" style="object-fit:cover;transform:scaleX(-1);"></video>
                     <div id="prejoinAvatarFallback" class="text-center">
-                        <div class="mm-tile-avatar mx-auto mb-3" style="background:#5146E5;"><?= e($user['avatar_initials']) ?></div>
+                        <div class="mm-tile-avatar mx-auto mb-3" style="background:#5146E5;"><?= e($guestInitials) ?></div>
                         <div class="text-secondary" style="font-size:13px;">Camera preview is off or awaiting permission</div>
                     </div>
 
@@ -55,31 +59,29 @@ $pageScripts = ['js/meeting-room.js'];
                 <div class="d-grid gap-3">
                     <div>
                         <label class="form-label text-light" style="font-size:12.5px;">Display Name</label>
-                        <input id="prejoinDisplayName" type="text" class="mm-dark-input" value="<?= e($user['name']) ?>">
+                        <input id="prejoinDisplayName" type="text" class="mm-dark-input" value="<?= e($user['name'] ?? '') ?>" placeholder="Enter your display name">
                     </div>
                     <div>
                         <label class="form-label text-light" style="font-size:12.5px;">Microphone</label>
                         <select id="prejoinMicSelect" class="mm-dark-input">
-                            <option>Default Microphone (Built-in Array)</option>
-                            <option>AirPods Pro Hands-Free Audio</option>
+                            <option value="">System Default Microphone</option>
                         </select>
                     </div>
                     <div>
                         <label class="form-label text-light" style="font-size:12.5px;">Speaker</label>
                         <select id="prejoinSpeakerSelect" class="mm-dark-input">
-                            <option>Default Speakers (Realtek Audio)</option>
-                            <option>Studio Display Speakers</option>
+                            <option value="">System Default Speakers</option>
                         </select>
                     </div>
                     <div class="d-flex gap-2 mt-2">
-                        <a id="prejoinJoinBtn" href="<?= e(url('/meeting-room/live?id=' . $meeting['id'])) ?>" class="btn-mm-primary flex-grow-1 py-2">
+                        <a id="prejoinJoinBtn" href="<?= e($targetJoinUrl) ?>" onclick="const n=document.getElementById('prejoinDisplayName').value.trim(); if(n){ this.href='<?= e($targetJoinUrl) ?>' + (this.href.includes('?') ? '&' : '?') + 'name=' + encodeURIComponent(n); }" class="btn-mm-primary flex-grow-1 py-2">
                             <i data-lucide="log-in" style="width:16px;height:16px;"></i> Join Meeting
                         </a>
                         <button type="button" class="btn-mm-secondary" style="background:#1E293B;border-color:#334155;color:#F8FAFC;" onclick="MeetMind.copyText('<?= e($meeting['invite_link']) ?>','Invite link copied!')">
                             <i data-lucide="copy" style="width:16px;height:16px;"></i>
                         </button>
                     </div>
-                    <a href="<?= e(url('/meetings')) ?>" class="text-center text-secondary mt-1" style="font-size:12.5px;">Cancel & return to Workspace</a>
+                    <a href="<?= e($targetCancelUrl) ?>" class="text-center text-secondary mt-1" style="font-size:12.5px;">Cancel &amp; return</a>
                 </div>
             </div>
         </div>

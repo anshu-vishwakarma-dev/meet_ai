@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="<?= e(csrf_token()) ?>">
     <title><?= e(($pageTitle ?? 'Auth') . ' — MeetMind AI') ?></title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -31,9 +32,9 @@
             <div class="mt-4 p-3 rounded-4" style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);">
                 <div class="d-flex align-items-center gap-2 mb-2">
                     <i data-lucide="sparkles" style="width:16px;height:16px;color:#A78BFA;"></i>
-                    <span class="fw-semibold" style="font-size:13px;">Sample AI Summary Output</span>
+                    <span class="fw-semibold" style="font-size:13px;">LiveKit + Gemini Powered</span>
                 </div>
-                <div style="font-size:12.5px;color:#E2E8F0;">"3 key decisions captured · 4 action items extracted · Average summary time: 4.8s"</div>
+                <div style="font-size:12.5px;color:#E2E8F0;">Real-time WebRTC meetings, live transcription, AI executive summaries, and team task execution.</div>
             </div>
         </div>
 

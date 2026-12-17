@@ -8,6 +8,9 @@
         <h2 style="font-size:22px;"><?= e($meeting['title']) ?></h2>
     </div>
     <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn-mm-secondary" data-bs-toggle="modal" data-bs-target="#mmWaReminderModal">
+            <i data-lucide="message-circle" style="width:15px;height:15px;color:#16A34A;"></i> Send WhatsApp
+        </button>
         <button type="button" class="btn-mm-secondary" onclick="MeetMind.copyText('<?= e($meeting['invite_link']) ?>','Invite link copied!')">
             <i data-lucide="link" style="width:15px;height:15px;"></i> Copy Invite Link
         </button>
@@ -37,7 +40,7 @@
                     </div>
                     <div class="col-sm-4">
                         <div style="font-size:12px;color:var(--mm-text-secondary);">Security</div>
-                        <div class="fw-semibold"><?= $meeting['waiting_room'] ? 'Waiting Room On' : 'Open Link' ?><?= $meeting['password'] ? ' · Passcode' : '' ?></div>
+                        <div class="fw-semibold"><?= $meeting['waiting_room'] ? 'Waiting Room On' : 'Open Link' ?><?= !empty($meeting['meeting_password']) ? ' · Passcode' : '' ?></div>
                     </div>
                 </div>
             </div>
@@ -69,9 +72,50 @@
             <h5 class="mb-3" style="font-size:15.5px;">Resources & Intelligence</h5>
             <div class="d-grid gap-2">
                 <a href="<?= e(url('/ai-notes?id=' . $meeting['id'])) ?>" class="btn-mm-secondary justify-content-start"><i data-lucide="sparkles" style="width:15px;height:15px;"></i> View AI Summary</a>
-                <a href="<?= e(url('/transcripts')) ?>" class="btn-mm-secondary justify-content-start"><i data-lucide="file-text" style="width:15px;height:15px;"></i> Open Transcript</a>
+                <a href="<?= e(url('/transcripts?id=' . $meeting['id'])) ?>" class="btn-mm-secondary justify-content-start"><i data-lucide="file-text" style="width:15px;height:15px;"></i> Open Transcript</a>
                 <a href="<?= e(url('/tasks')) ?>" class="btn-mm-secondary justify-content-start"><i data-lucide="check-square" style="width:15px;height:15px;"></i> Related Action Items</a>
             </div>
         </div>
     </div>
 </div>
+
+<!-- Send WhatsApp Reminder Modal -->
+<div class="modal fade" id="mmWaReminderModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Send WhatsApp Meeting Invite</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form onsubmit="event.preventDefault(); sendMeetingWa();">
+                <div class="modal-body d-grid gap-3">
+                    <div>
+                        <label class="mm-label">WhatsApp Number(s)</label>
+                        <input id="waModalNumbers" type="text" class="mm-input" value="<?= e($meeting['whatsapp_numbers'] ?? '') ?>" placeholder="e.g., 8090910253">
+                    </div>
+                    <div>
+                        <label class="mm-label">Channel ID (Optional)</label>
+                        <input id="waModalChannel" type="text" class="mm-input" value="<?= e($meeting['whatsapp_channel_id'] ?? '') ?>" placeholder="Leave blank for direct number only">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-mm-secondary" data-bs-dismiss="modal">Close</button>
+                    <button type="submit" class="btn-mm-primary">Send via Wapzapp</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<script>
+async function sendMeetingWa() {
+    try {
+        const res = await MeetMind.api('<?= e(url('/meetings/whatsapp')) ?>', {
+            meeting_code: '<?= e($meeting['id']) ?>',
+            numbers: document.getElementById('waModalNumbers').value,
+            channel_id: document.getElementById('waModalChannel').value,
+        });
+        bootstrap.Modal.getInstance(document.getElementById('mmWaReminderModal'))?.hide();
+        MeetMind.toast(res.message, 'success');
+    } catch (e) { MeetMind.toast(e.message, 'danger'); }
+}
+</script>

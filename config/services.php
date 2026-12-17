@@ -8,6 +8,14 @@ return [
     ],
     'gemini' => [
         'api_key' => $_ENV['GEMINI_API_KEY'] ?? '',
-        'model' => 'gemini-2.5-flash',
+        'model' => $_ENV['GEMINI_MODEL'] ?? 'gemini-3.5-flash-lite',
+    ],
+    'wapzapp' => [
+        'enabled' => ($_ENV['WAPZAPP_ENABLED'] ?? 'true') === 'true',
+        'base_url' => $_ENV['WAPZAPP_BASE_URL'] ?? 'https://wapzapp.itways.in/api',
+        'api_key' => $_ENV['WAPZAPP_API_KEY'] ?? '',
+        'session_token' => $_ENV['WAPZAPP_SESSION_TOKEN'] ?? '',
+        'username' => $_ENV['WAPZAPP_USERNAME'] ?? '',
+        'channel_id' => $_ENV['WAPZAPP_CHANNEL_ID'] ?? '',
     ],
 ];

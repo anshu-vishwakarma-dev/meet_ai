@@ -4,6 +4,40 @@ window.openEditMeetingModal = (id, title) => {
     new bootstrap.Modal(document.getElementById('mmEditMeetingModal')).show();
 };
 
+window.saveEditedMeeting = async () => {
+    const id = document.getElementById('editMeetingId').value;
+    const title = document.getElementById('editMeetingTitle').value.trim();
+    const duration = document.getElementById('editMeetingDuration').value;
+    try {
+        await MeetMind.api(`${window.MM_BASE || ''}/meetings/update`, { id, title, duration });
+        location.reload();
+    } catch (e) {
+        MeetMind.toast(e.message, 'danger');
+    }
+};
+
+window.cancelMeeting = (id) => {
+    MeetMind.confirmAction({ title: 'Cancel this meeting?', text: 'Status will update to Cancelled in MySQL.', confirmText: 'Cancel Meeting' }, async () => {
+        try {
+            await MeetMind.api(`${window.MM_BASE || ''}/meetings/cancel`, { id });
+            location.reload();
+        } catch (e) {
+            MeetMind.toast(e.message, 'danger');
+        }
+    });
+};
+
+window.deleteMeeting = (id) => {
+    MeetMind.confirmAction({ title: 'Delete meeting permanently?', text: 'This removes the meeting from MySQL.', confirmText: 'Delete' }, async () => {
+        try {
+            await MeetMind.api(`${window.MM_BASE || ''}/meetings/delete`, { id });
+            location.reload();
+        } catch (e) {
+            MeetMind.toast(e.message, 'danger');
+        }
+    });
+};
+
 document.addEventListener('DOMContentLoaded', () => {
     if (window.flatpickr) {
         flatpickr('.js-flatpickr-date', { dateFormat: 'Y-m-d' });

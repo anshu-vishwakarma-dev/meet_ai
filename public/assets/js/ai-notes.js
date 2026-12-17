@@ -1,23 +1,50 @@
 window.AiNotesUI = (() => {
     function toggleEditSummary() {
-        const text = document.getElementById('mmSummaryText');
-        const wrap = document.getElementById('mmSummaryEditorWrap');
-        wrap?.classList.toggle('d-none');
-        text?.classList.toggle('d-none');
+        document.getElementById('mmSummaryEditorWrap')?.classList.toggle('d-none');
+        document.getElementById('mmSummaryText')?.classList.toggle('d-none');
     }
 
-    function saveSummary() {
+    async function saveSummary(meetingId) {
         const val = document.getElementById('mmSummaryTextarea')?.value.trim();
-        if (val) {
+        if (!val) return;
+        try {
+            await MeetMind.api(`${window.MM_BASE || ''}/ai-notes/update-summary`, { meeting_id: meetingId, summary: val });
             document.getElementById('mmSummaryText').textContent = val;
+            toggleEditSummary();
+            MeetMind.toast('AI Summary saved to MySQL', 'success');
+        } catch (e) {
+            MeetMind.toast(e.message, 'danger');
         }
-        toggleEditSummary();
-        MeetMind.toast('AI Summary updated', 'success');
+    }
+
+    async function generateSummary(meetingCode) {
+        try {
+            MeetMind.toast('Generating AI Summary...', 'primary');
+            await MeetMind.api(`${window.MM_BASE || ''}/ai-notes/generate`, { meeting_code: meetingCode });
+            location.reload();
+        } catch (e) {
+            MeetMind.toast(e.message, 'danger');
+        }
+    }
+
+    async function approveAction(btn, meetingId, ai) {
+        try {
+            await MeetMind.api(`${window.MM_BASE || ''}/ai-notes/approve-action`, {
+                meeting_id: meetingId,
+                title: ai.title,
+                assignee: ai.assignee,
+                priority: ai.priority || 'Medium',
+            });
+            btn.outerHTML = '<span class="mm-badge mm-badge-success">Added to Tasks</span>';
+            MeetMind.toast('Task created in MySQL!', 'success');
+        } catch (e) {
+            MeetMind.toast(e.message, 'danger');
+        }
     }
 
     function copySummary() {
         const text = document.getElementById('mmSummaryText')?.textContent || '';
-        MeetMind.copyText(text, 'Executive summary copied to clipboard!');
+        MeetMind.copyText(text, 'Executive summary copied!');
     }
 
     function exportDocx() {
@@ -30,9 +57,5 @@ window.AiNotesUI = (() => {
         MeetMind.toast('Exported AI Summary as DOCX', 'success');
     }
 
-    function generateMOM() {
-        MeetMind.toast('Minutes of Meeting (MOM) formatted and ready to export!', 'success');
-    }
-
-    return { toggleEditSummary, saveSummary, copySummary, exportDocx, generateMOM };
+    return { toggleEditSummary, saveSummary, generateSummary, approveAction, copySummary, exportDocx };
 })();

@@ -9,12 +9,12 @@
             <tbody>
                 <?php foreach ($admin['payments'] as $pay): ?>
                     <tr>
-                        <td class="fw-semibold"><?= e($pay['invoice']) ?></td>
-                        <td><?= e($pay['org']) ?></td>
-                        <td><span class="mm-badge mm-badge-primary"><?= e($pay['plan']) ?></span></td>
-                        <td class="fw-semibold"><?= e($pay['amount']) ?></td>
-                        <td><?= e($pay['date']) ?></td>
-                        <td><?= e($pay['method']) ?></td>
+                        <td class="fw-semibold"><?= e($pay['invoice_number']) ?></td>
+                        <td><?= e($pay['organization_name']) ?></td>
+                        <td><span class="mm-badge mm-badge-primary"><?= e($pay['plan_name']) ?></span></td>
+                        <td class="fw-semibold">$<?= number_format((float) $pay['amount'], 2) ?></td>
+                        <td><?= e($pay['paid_at']) ?></td>
+                        <td><?= e($pay['payment_method']) ?></td>
                         <td><span class="mm-badge <?= $pay['status'] === 'Paid' ? 'mm-badge-success' : 'mm-badge-danger' ?>"><?= e($pay['status']) ?></span></td>
                     </tr>
                 <?php endforeach; ?>

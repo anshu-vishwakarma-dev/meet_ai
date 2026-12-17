@@ -55,7 +55,7 @@
         width: 40px;
         height: 40px;
     }
-    .mm-cal-month-grid {
-        grid-template-columns: repeat(1, 1fr);
+    .mm-cal-cell {
+        min-height: 92px;
     }
 }

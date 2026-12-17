@@ -123,8 +123,8 @@
                                         <li><a class="dropdown-item" href="<?= e(url('/ai-notes?id=' . $m['id'])) ?>"><i data-lucide="sparkles" style="width:14px;height:14px;"></i> AI Summary</a></li>
                                         <li><button class="dropdown-item" type="button" onclick="openEditMeetingModal('<?= e($m['id']) ?>','<?= e($m['title']) ?>')"><i data-lucide="pencil" style="width:14px;height:14px;"></i> Edit Meeting</button></li>
                                         <li><hr class="dropdown-divider"></li>
-                                        <li><button class="dropdown-item text-warning" type="button" onclick="MeetMind.confirmAction({title:'Cancel this meeting?',text:'Participants will be notified.',confirmText:'Cancel Meeting'}, ()=>MeetMind.toast('Meeting <?= e($m['id']) ?> cancelled','warning'))"><i data-lucide="x-circle" style="width:14px;height:14px;"></i> Cancel Meeting</button></li>
-                                        <li><button class="dropdown-item text-danger" type="button" onclick="MeetMind.confirmAction({title:'Delete meeting permanently?',text:'This removes meeting metadata from your workspace.',confirmText:'Delete'}, ()=>MeetMind.toast('Meeting <?= e($m['id']) ?> deleted','danger'))"><i data-lucide="trash-2" style="width:14px;height:14px;"></i> Delete Meeting</button></li>
+                                        <li><button class="dropdown-item text-warning" type="button" onclick="cancelMeeting('<?= e($m['id']) ?>')"><i data-lucide="x-circle" style="width:14px;height:14px;"></i> Cancel Meeting</button></li>
+                                        <li><button class="dropdown-item text-danger" type="button" onclick="deleteMeeting('<?= e($m['id']) ?>')"><i data-lucide="trash-2" style="width:14px;height:14px;"></i> Delete Meeting</button></li>
                                     </ul>
                                 </div>
                             </div>
@@ -139,18 +139,9 @@
         <?php \App\Helpers\View::partial('components/empty-state', ['title' => 'No matching meetings', 'message' => 'Adjust your tab, search query, or department filter.', 'icon' => 'video-off']); ?>
     </div>
 
-    <!-- Pagination -->
     <div class="px-4 py-3 border-top d-flex flex-wrap align-items-center justify-content-between gap-2" style="border-color:var(--mm-border) !important;">
-        <div style="font-size:12.5px;color:var(--mm-text-secondary);">Page 1 of 3</div>
-        <nav>
-            <ul class="pagination pagination-sm mb-0">
-                <li class="page-item disabled"><a class="page-link" href="#">Previous</a></li>
-                <li class="page-item active"><a class="page-link" href="#">1</a></li>
-                <li class="page-item"><a class="page-link" href="#" onclick="MeetMind.toast('Loaded page 2','primary');return false;">2</a></li>
-                <li class="page-item"><a class="page-link" href="#" onclick="MeetMind.toast('Loaded page 3','primary');return false;">3</a></li>
-                <li class="page-item"><a class="page-link" href="#" onclick="MeetMind.toast('Loaded page 2','primary');return false;">Next</a></li>
-            </ul>
-        </nav>
+        <div style="font-size:12.5px;color:var(--mm-text-secondary);">Total <?= count($meetings) ?> meeting(s) in workspace</div>
+        <a href="<?= e(url('/meetings/create')) ?>" class="btn-mm-secondary btn-sm">+ Schedule New</a>
     </div>
 </div>
 
@@ -162,7 +153,7 @@
                 <h5 class="modal-title fw-bold">Edit Meeting</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
-            <form onsubmit="event.preventDefault(); bootstrap.Modal.getInstance(document.getElementById('mmEditMeetingModal')).hide(); MeetMind.toast('Meeting updated successfully!','success');">
+            <form id="mmEditMeetingForm" onsubmit="event.preventDefault(); saveEditedMeeting();">
                 <div class="modal-body d-grid gap-3">
                     <div>
                         <label class="mm-label">Meeting ID</label>
@@ -174,10 +165,10 @@
                     </div>
                     <div>
                         <label class="mm-label">Duration</label>
-                        <select class="mm-select">
-                            <option>30 minutes</option>
-                            <option selected>45 minutes</option>
-                            <option>60 minutes</option>
+                        <select id="editMeetingDuration" class="mm-select">
+                            <option value="30">30 minutes</option>
+                            <option value="45" selected>45 minutes</option>
+                            <option value="60">60 minutes</option>
                         </select>
                     </div>
                 </div>

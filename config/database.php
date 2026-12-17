@@ -1,7 +1,7 @@
 <?php
 
 return [
-    'driver' => 'mysql',
+    'driver' => 'mysqli',
     'host' => $_ENV['DB_HOST'] ?? '127.0.0.1',
     'port' => $_ENV['DB_PORT'] ?? '3306',
     'database' => $_ENV['DB_DATABASE'] ?? 'meetmind_ai',

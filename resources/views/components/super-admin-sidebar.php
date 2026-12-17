@@ -43,9 +43,13 @@ $adminNav = [
     </nav>
 
     <div class="mm-sidebar-footer">
-        <a href="<?= e(url('/switch-role?role=Organization+Owner')) ?>" class="btn-mm-secondary w-100 justify-content-center" style="background:#1E293B;border-color:#334155;color:#F8FAFC;">
+        <a href="<?= e(url('/dashboard')) ?>" class="btn-mm-secondary w-100 justify-content-center mb-2" style="background:#1E293B;border-color:#334155;color:#F8FAFC;">
             <i data-lucide="arrow-left-right" style="width:15px;height:15px;"></i>
             <span class="mm-nav-text">Workspace View</span>
+        </a>
+        <a href="<?= e(url('/logout')) ?>" class="btn-mm-secondary w-100 justify-content-center" style="background:transparent;border-color:#334155;color:#F87171;">
+            <i data-lucide="log-out" style="width:15px;height:15px;"></i>
+            <span class="mm-nav-text">Logout</span>
         </a>
     </div>
 </aside>

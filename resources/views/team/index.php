@@ -51,36 +51,53 @@
                         default => 'mm-badge-danger',
                     };
                     ?>
-                    <tr class="team-row" data-role="<?= e($mb['role']) ?>" data-search="<?= e(strtolower($mb['name'] . ' ' . $mb['email'] . ' ' . $mb['department'])) ?>">
+                    <tr class="team-row" data-role="<?= e($mb['role']) ?>" data-search="<?= e(strtolower($mb['name'] . ' ' . $mb['email'] . ' ' . ($mb['department'] ?? ''))) ?>">
                         <td>
                             <div class="d-flex align-items-center gap-2">
-                                <span class="mm-avatar" style="background:<?= e($mb['color']) ?>;"><?= e(initials($mb['name'])) ?></span>
+                                <span class="mm-avatar" style="background:<?= e($mb['avatar_color'] ?? '#5146E5') ?>;"><?= e(initials($mb['name'])) ?></span>
                                 <div>
                                     <div class="fw-semibold"><?= e($mb['name']) ?></div>
                                     <div style="font-size:12px;color:var(--mm-text-secondary);"><?= e($mb['email']) ?></div>
                                 </div>
                             </div>
                         </td>
-                        <td><span class="mm-badge <?= $roleBadge ?>"><?= e($mb['role']) ?></span></td>
-                        <td><?= e($mb['department']) ?></td>
+                        <td>
+                            <?php if ($mb['role'] === 'Organization Owner'): ?>
+                                <span class="mm-badge <?= $roleBadge ?>"><?= e($mb['role']) ?></span>
+                            <?php else: ?>
+                                <select class="mm-select py-1 px-2" style="width:auto;font-size:12px;" onchange="updateTeamRole(<?= (int) $mb['id'] ?>, this.value)">
+                                    <?php foreach (['Organization Admin', 'Manager', 'Member'] as $r): ?>
+                                        <option <?= $mb['role'] === $r ? 'selected' : '' ?>><?= $r ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            <?php endif; ?>
+                        </td>
+                        <td><?= e($mb['department'] ?: 'General') ?></td>
                         <td><span class="mm-badge <?= $statusBadge ?>"><?= e($mb['status']) ?></span></td>
                         <td>
                             <div class="d-flex gap-1">
-                                <span class="mm-badge <?= $mb['can_record'] ? 'mm-badge-neutral' : 'mm-badge-danger' ?>"><?= $mb['can_record'] ? 'Can Record' : 'No Record' ?></span>
-                                <span class="mm-badge <?= $mb['can_ai'] ? 'mm-badge-ai' : 'mm-badge-neutral' ?>">AI</span>
+                                <button type="button" class="btn btn-sm border-0 p-0 bg-transparent" onclick="toggleMemberPermission(<?= (int) $mb['id'] ?>, 'can_record')">
+                                    <span class="mm-badge <?= $mb['can_record'] ? 'mm-badge-neutral' : 'mm-badge-danger' ?>"><?= $mb['can_record'] ? 'Can Record' : 'No Record' ?></span>
+                                </button>
+                                <button type="button" class="btn btn-sm border-0 p-0 bg-transparent" onclick="toggleMemberPermission(<?= (int) $mb['id'] ?>, 'can_ai')">
+                                    <span class="mm-badge <?= $mb['can_ai'] ? 'mm-badge-ai' : 'mm-badge-neutral' ?>">AI</span>
+                                </button>
                             </div>
                         </td>
-                        <td style="color:var(--mm-text-secondary);font-size:12.5px;"><?= e($mb['last_active']) ?></td>
+                        <td style="color:var(--mm-text-secondary);font-size:12.5px;"><?= e($mb['last_active_at'] ? time_ago($mb['last_active_at']) : 'Pending') ?></td>
                         <td class="text-end">
-                            <div class="dropdown">
-                                <button class="btn-mm-icon" style="width:30px;height:30px;" data-bs-toggle="dropdown"><i data-lucide="more-horizontal" style="width:15px;height:15px;"></i></button>
-                                <ul class="dropdown-menu dropdown-menu-end">
-                                    <li><button class="dropdown-item" type="button" onclick="MeetMind.toast('Updated role for <?= e($mb['name']) ?>','success')"><i data-lucide="shield" style="width:14px;height:14px;"></i> Change Role</button></li>
-                                    <li><button class="dropdown-item" type="button" onclick="MeetMind.toast('Updated meeting permissions','success')"><i data-lucide="sliders" style="width:14px;height:14px;"></i> Meeting Permissions</button></li>
-                                    <li><button class="dropdown-item text-warning" type="button" onclick="MeetMind.confirmAction({title:'Deactivate member?',text:'<?= e($mb['name']) ?> will lose workspace access.',confirmText:'Deactivate'}, ()=>MeetMind.toast('Member deactivated','warning'))"><i data-lucide="user-x" style="width:14px;height:14px;"></i> Deactivate</button></li>
-                                    <li><button class="dropdown-item text-danger" type="button" onclick="MeetMind.confirmAction({title:'Remove member?',text:'Remove <?= e($mb['name']) ?> from Acme Labs Inc.?',confirmText:'Remove'}, ()=>MeetMind.toast('Member removed','danger'))"><i data-lucide="trash-2" style="width:14px;height:14px;"></i> Remove</button></li>
-                                </ul>
-                            </div>
+                            <?php if ($mb['role'] !== 'Organization Owner'): ?>
+                                <div class="d-inline-flex gap-1">
+                                    <button type="button" class="btn-mm-secondary btn-sm py-1 px-2" onclick="toggleMemberStatus(<?= (int) $mb['id'] ?>, '<?= $mb['status'] === 'Active' ? 'Inactive' : 'Active' ?>')">
+                                        <?= $mb['status'] === 'Active' ? 'Deactivate' : 'Activate' ?>
+                                    </button>
+                                    <button type="button" class="btn-mm-icon text-danger" style="width:30px;height:30px;" title="Remove Member" onclick="removeMember(<?= (int) $mb['id'] ?>, '<?= e($mb['name']) ?>')">
+                                        <i data-lucide="trash-2" style="width:14px;height:14px;"></i>
+                                    </button>
+                                </div>
+                            <?php else: ?>
+                                <span style="font-size:12px;color:var(--mm-text-secondary);">Owner</span>
+                            <?php endif; ?>
                         </td>
                     </tr>
                 <?php endforeach; ?>
@@ -97,16 +114,21 @@
                 <h5 class="modal-title fw-bold">Invite Team Member</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
-            <form class="needs-validation" novalidate onsubmit="event.preventDefault(); if(this.checkValidity()){ bootstrap.Modal.getInstance(document.getElementById('mmInviteMemberModal')).hide(); MeetMind.toast('Invitation email sent!','success'); } this.classList.add('was-validated');">
+            <form method="POST" action="<?= e(url('/team/invite')) ?>" class="needs-validation" novalidate>
+                <?= csrf_field() ?>
                 <div class="modal-body d-grid gap-3">
                     <div>
+                        <label class="mm-label">Full Name *</label>
+                        <input type="text" name="name" class="mm-input form-control" placeholder="Alex Rivera" required>
+                    </div>
+                    <div>
                         <label class="mm-label">Work Email *</label>
-                        <input type="email" class="mm-input form-control" placeholder="colleague@acmelabs.io" required>
+                        <input type="email" name="email" class="mm-input form-control" placeholder="colleague@company.com" required>
                     </div>
                     <div class="row g-2">
                         <div class="col-sm-6">
                             <label class="mm-label">Role</label>
-                            <select class="mm-select">
+                            <select name="role" class="mm-select">
                                 <option>Member</option>
                                 <option>Manager</option>
                                 <option>Organization Admin</option>
@@ -114,7 +136,7 @@
                         </div>
                         <div class="col-sm-6">
                             <label class="mm-label">Department</label>
-                            <input type="text" class="mm-input" placeholder="Engineering">
+                            <input type="text" name="department" class="mm-input" placeholder="Engineering" value="Engineering">
                         </div>
                     </div>
                 </div>
@@ -128,6 +150,32 @@
 </div>
 
 <script>
+async function updateTeamRole(id, role) {
+    try {
+        await MeetMind.api('<?= e(url('/team/role')) ?>', { id, role });
+        MeetMind.toast('Role updated in MySQL', 'success');
+    } catch (e) { MeetMind.toast(e.message, 'danger'); }
+}
+async function toggleMemberPermission(id, field) {
+    try {
+        await MeetMind.api('<?= e(url('/team/permission')) ?>', { id, field });
+        location.reload();
+    } catch (e) { MeetMind.toast(e.message, 'danger'); }
+}
+async function toggleMemberStatus(id, status) {
+    try {
+        await MeetMind.api('<?= e(url('/team/status')) ?>', { id, status });
+        location.reload();
+    } catch (e) { MeetMind.toast(e.message, 'danger'); }
+}
+function removeMember(id, name) {
+    MeetMind.confirmAction({ title: `Remove ${name}?`, text: 'This removes the user from the organization.', confirmText: 'Remove' }, async () => {
+        try {
+            await MeetMind.api('<?= e(url('/team/delete')) ?>', { id });
+            location.reload();
+        } catch (e) { MeetMind.toast(e.message, 'danger'); }
+    });
+}
 function filterTeam() {
     const q = (document.getElementById('teamSearchInput')?.value || '').trim().toLowerCase();
     const role = document.getElementById('teamRoleFilter')?.value || '';

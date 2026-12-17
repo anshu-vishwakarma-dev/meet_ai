@@ -53,11 +53,11 @@ $pageScripts = ['js/dashboard.js'];
                 <div class="mm-stat-icon" style="background:var(--mm-primary-soft);color:var(--mm-primary);">
                     <i data-lucide="video" style="width:20px;height:20px;"></i>
                 </div>
-                <span class="mm-badge mm-badge-success">+14.2% vs last mo</span>
+                <span class="mm-badge mm-badge-success"><?= (int) $stats['total_meetings'] ?> total</span>
             </div>
             <div>
                 <div style="color:var(--mm-text-secondary);font-size:12.5px;font-weight:600;">Total Meetings</div>
-                <div class="mm-stat-value mt-1">128</div>
+                <div class="mm-stat-value mt-1"><?= (int) $stats['total_meetings'] ?></div>
             </div>
         </div>
     </div>
@@ -68,11 +68,11 @@ $pageScripts = ['js/dashboard.js'];
                 <div class="mm-stat-icon" style="background:rgba(14,165,233,0.12);color:#0EA5E9;">
                     <i data-lucide="clock" style="width:20px;height:20px;"></i>
                 </div>
-                <span class="mm-badge mm-badge-success">+6.8 hrs</span>
+                <span class="mm-badge mm-badge-primary">LiveKit tracked</span>
             </div>
             <div>
                 <div style="color:var(--mm-text-secondary);font-size:12.5px;font-weight:600;">Meeting Hours</div>
-                <div class="mm-stat-value mt-1">84.5 <span style="font-size:14px;font-weight:600;color:var(--mm-text-secondary);">hrs</span></div>
+                <div class="mm-stat-value mt-1"><?= e((string) $stats['meeting_hours']) ?> <span style="font-size:14px;font-weight:600;color:var(--mm-text-secondary);">hrs</span></div>
             </div>
         </div>
     </div>
@@ -83,11 +83,12 @@ $pageScripts = ['js/dashboard.js'];
                 <div class="mm-stat-icon" style="background:var(--mm-ai-soft);color:var(--mm-ai);">
                     <i data-lucide="sparkles" style="width:20px;height:20px;"></i>
                 </div>
-                <span class="mm-badge mm-badge-ai">96% coverage</span>
+                <?php $cov = $stats['total_meetings'] > 0 ? round(($stats['ai_summaries'] / $stats['total_meetings']) * 100) : 0; ?>
+                <span class="mm-badge mm-badge-ai"><?= (int) $cov ?>% coverage</span>
             </div>
             <div>
                 <div style="color:var(--mm-text-secondary);font-size:12.5px;font-weight:600;">AI Summaries</div>
-                <div class="mm-stat-value mt-1">119</div>
+                <div class="mm-stat-value mt-1"><?= (int) $stats['ai_summaries'] ?></div>
             </div>
         </div>
     </div>
@@ -98,11 +99,11 @@ $pageScripts = ['js/dashboard.js'];
                 <div class="mm-stat-icon" style="background:var(--mm-warning-soft);color:#D97706;">
                     <i data-lucide="check-square" style="width:20px;height:20px;"></i>
                 </div>
-                <span class="mm-badge mm-badge-warning">4 due this week</span>
+                <span class="mm-badge mm-badge-warning"><?= (int) $stats['pending_tasks'] ?> open</span>
             </div>
             <div>
                 <div style="color:var(--mm-text-secondary);font-size:12.5px;font-weight:600;">Pending Tasks</div>
-                <div class="mm-stat-value mt-1"><?= count(array_filter($tasks, fn($t) => $t['status'] !== 'Completed')) ?></div>
+                <div class="mm-stat-value mt-1"><?= (int) $stats['pending_tasks'] ?></div>
             </div>
         </div>
     </div>
@@ -188,6 +189,11 @@ $pageScripts = ['js/dashboard.js'];
                             </div>
                         </div>
                     <?php endforeach; ?>
+                    <?php if (empty($upcomingMeetings)): ?>
+                        <div class="p-4 text-center" style="color:var(--mm-text-secondary);font-size:13px;">
+                            No upcoming meetings scheduled. <a href="<?= e(url('/meetings/create')) ?>" class="fw-semibold">Schedule one now</a> or <a href="<?= e(url('/meetings/instant')) ?>" class="fw-semibold">Start Instant Meeting</a>.
+                        </div>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>
@@ -204,7 +210,9 @@ $pageScripts = ['js/dashboard.js'];
             </div>
             <div class="mm-card-body">
                 <div style="height:230px;">
-                    <canvas id="mmDashboardWeeklyChart"></canvas>
+                    <canvas id="mmDashboardWeeklyChart"
+                            data-meetings='<?= e(json_encode($weeklyMeetings)) ?>'
+                            data-summaries='<?= e(json_encode($weeklySummaries)) ?>'></canvas>
                 </div>
             </div>
         </div>
@@ -232,8 +240,12 @@ $pageScripts = ['js/dashboard.js'];
                         <i data-lucide="gavel" style="width:14px;height:14px;color:var(--mm-primary);"></i> Important Decisions
                     </div>
                     <ul class="mb-0 ps-3" style="font-size:12.5px;color:var(--mm-text-secondary);">
-                        <li>Ship self-serve SOC2 compliance hub in v2.5 by Dec 22.</li>
-                        <li>Roll out 680ms streaming diarization v3 to 25% canary workspaces.</li>
+                        <?php foreach (array_slice($decisions, 0, 3) as $dec): ?>
+                            <li><?= e($dec) ?></li>
+                        <?php endforeach; ?>
+                        <?php if (empty($decisions)): ?>
+                            <li>No AI decisions recorded yet. Run AI summary on a completed meeting.</li>
+                        <?php endif; ?>
                     </ul>
                 </div>
 
@@ -242,17 +254,19 @@ $pageScripts = ['js/dashboard.js'];
                         <i data-lucide="list-todo" style="width:14px;height:14px;color:var(--mm-warning);"></i> Pending Action Items
                     </div>
                     <div class="d-flex justify-content-between align-items-center" style="font-size:12.5px;">
-                        <span>3 AI-suggested tasks awaiting review or completion</span>
+                        <span><?= (int) $stats['pending_tasks'] ?> tasks awaiting review or completion</span>
                         <a href="<?= e(url('/tasks')) ?>" class="fw-semibold">Review →</a>
                     </div>
                 </div>
 
                 <div class="p-3 rounded-3" style="background:var(--mm-ai-soft);border:1px solid rgba(139,92,246,0.2);">
                     <div class="fw-semibold mb-1 d-flex align-items-center gap-2" style="font-size:13px;color:var(--mm-ai);">
-                        <i data-lucide="lightbulb" style="width:14px;height:14px;"></i> AI Suggestion
+                        <i data-lucide="lightbulb" style="width:14px;height:14px;"></i> AI Tip
                     </div>
                     <div style="font-size:12.5px;color:var(--mm-text);">
-                        Shared AI summary links drove 34% of new trial workspaces. Consider enabling org-branded summary footers in <a href="<?= e(url('/settings?tab=ai')) ?>" class="fw-semibold">AI Settings</a>.
+                        <?= $stats['ai_summaries'] > 0
+                            ? 'Ask questions across all your meetings anytime in <a href="' . e(url('/library')) . '" class="fw-semibold">Meeting Library AI Search</a>.'
+                            : 'Start an instant meeting and enable Live Captions to generate your first Gemini summary in <a href="' . e(url('/settings?tab=ai')) . '" class="fw-semibold">AI Settings</a>.' ?>
                     </div>
                 </div>
             </div>
@@ -281,6 +295,11 @@ $pageScripts = ['js/dashboard.js'];
                         </div>
                     </div>
                 <?php endforeach; ?>
+                <?php if (empty($recentMeetings)): ?>
+                    <div class="p-4 text-center" style="color:var(--mm-text-secondary);font-size:13px;">
+                        No completed meetings yet. Completed calls will appear here with AI summaries.
+                    </div>
+                <?php endif; ?>
             </div>
         </div>
     </div>
@@ -294,16 +313,19 @@ $pageScripts = ['js/dashboard.js'];
             <div class="mm-card-body d-grid gap-3">
                 <?php foreach ($activities as $act): ?>
                     <div class="d-flex align-items-start gap-2">
-                        <span class="mm-avatar mm-avatar-sm" style="background:<?= e($act['color']) ?>18;color:<?= e($act['color']) ?>;">
-                            <i data-lucide="<?= e($act['icon']) ?>" style="width:14px;height:14px;"></i>
+                        <span class="mm-avatar mm-avatar-sm" style="background:var(--mm-primary-soft);color:var(--mm-primary);">
+                            <i data-lucide="activity" style="width:14px;height:14px;"></i>
                         </span>
                         <div class="min-width-0">
-                            <div class="fw-semibold" style="font-size:12.5px;"><?= e($act['title']) ?></div>
-                            <div style="font-size:11.5px;color:var(--mm-text-secondary);"><?= e($act['desc']) ?></div>
-                            <div style="font-size:11px;color:var(--mm-text-secondary);" class="mt-1"><?= e($act['time']) ?></div>
+                            <div class="fw-semibold" style="font-size:12.5px;"><?= e($act['category']) ?></div>
+                            <div style="font-size:11.5px;color:var(--mm-text-secondary);"><?= e($act['detail']) ?></div>
+                            <div style="font-size:11px;color:var(--mm-text-secondary);" class="mt-1"><?= e(time_ago($act['created_at'])) ?></div>
                         </div>
                     </div>
                 <?php endforeach; ?>
+                <?php if (empty($activities)): ?>
+                    <div style="font-size:12.5px;color:var(--mm-text-secondary);">No workspace activity recorded yet.</div>
+                <?php endif; ?>
             </div>
         </div>
     </div>

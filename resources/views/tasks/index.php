@@ -55,34 +55,40 @@
                 <?php foreach ($tasks as $t): ?>
                     <?php
                     $prioCls = match ($t['priority']) { 'High' => 'mm-badge-danger', 'Medium' => 'mm-badge-warning', default => 'mm-badge-neutral' };
-                    $statCls = match ($t['status']) { 'Completed' => 'mm-badge-success', 'In Progress' => 'mm-badge-primary', 'Review' => 'mm-badge-ai', default => 'mm-badge-neutral' };
+                    $assigneeName = $t['assignee_name'] ?: 'Unassigned';
                     ?>
                     <tr class="task-row"
                         data-status="<?= e($t['status']) ?>"
                         data-priority="<?= e($t['priority']) ?>"
-                        data-search="<?= e(strtolower($t['title'] . ' ' . $t['assignee'] . ' ' . $t['source_meeting'])) ?>">
+                        data-search="<?= e(strtolower($t['title'] . ' ' . $assigneeName . ' ' . ($t['source_meeting'] ?? ''))) ?>">
                         <td>
                             <div class="fw-semibold"><?= e($t['title']) ?></div>
-                            <div style="font-size:12px;color:var(--mm-text-secondary);">Created by <?= e($t['created_by']) ?></div>
+                            <div style="font-size:12px;color:var(--mm-text-secondary);">Created by <?= e($t['created_by_label']) ?></div>
                         </td>
-                        <td><a href="<?= e(url('/meetings/show?id=' . $t['meeting_id'])) ?>" style="font-size:13px;"><?= e($t['source_meeting']) ?></a></td>
+                        <td>
+                            <?php if (!empty($t['meeting_code'])): ?>
+                                <a href="<?= e(url('/meetings/show?id=' . $t['meeting_code'])) ?>" style="font-size:13px;"><?= e($t['source_meeting']) ?></a>
+                            <?php else: ?>
+                                <span style="font-size:12.5px;color:var(--mm-text-secondary);">Manual Task</span>
+                            <?php endif; ?>
+                        </td>
                         <td>
                             <div class="d-flex align-items-center gap-2">
-                                <span class="mm-avatar mm-avatar-sm" style="background:<?= e($t['assignee_color']) ?>;"><?= e($t['assignee_initials']) ?></span>
-                                <span><?= e($t['assignee']) ?></span>
+                                <span class="mm-avatar mm-avatar-sm" style="background:<?= e($t['assignee_color'] ?: '#5146E5') ?>;"><?= e(initials($assigneeName)) ?></span>
+                                <span><?= e($assigneeName) ?></span>
                             </div>
                         </td>
                         <td><span class="mm-badge <?= $prioCls ?>"><?= e($t['priority']) ?></span></td>
                         <td><?= e($t['due_date']) ?></td>
                         <td>
-                            <select class="mm-select py-1 px-2" style="width:auto;font-size:12.5px;" onchange="MeetMind.toast('Task <?= e($t['id']) ?> moved to ' + this.value, 'success')">
+                            <select class="mm-select py-1 px-2" style="width:auto;font-size:12.5px;" onchange="updateTaskStatus(<?= (int) $t['id'] ?>, this.value)">
                                 <?php foreach (['To Do', 'In Progress', 'Review', 'Completed'] as $st): ?>
                                     <option <?= $t['status'] === $st ? 'selected' : '' ?>><?= $st ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </td>
                         <td class="text-end">
-                            <button type="button" class="btn-mm-secondary btn-sm py-1 px-2" onclick="openTaskComments('<?= e($t['title']) ?>')">
+                            <button type="button" class="btn-mm-secondary btn-sm py-1 px-2" onclick="openTaskComments(<?= (int) $t['id'] ?>, '<?= e($t['title']) ?>')">
                                 <i data-lucide="message-circle" style="width:13px;height:13px;"></i> <?= (int) $t['comments_count'] ?>
                             </button>
                         </td>
@@ -103,15 +109,16 @@
                     <span class="mm-badge mm-badge-neutral"><?= count(array_filter($tasks, fn($x) => $x['status'] === $col)) ?></span>
                 </div>
                 <?php foreach (array_filter($tasks, fn($x) => $x['status'] === $col) as $t): ?>
-                    <div class="mm-kanban-card" id="k-<?= e($t['id']) ?>" draggable="true" ondragstart="dragTaskCard(event, 'k-<?= e($t['id']) ?>')">
+                    <?php $aName = $t['assignee_name'] ?: 'U'; ?>
+                    <div class="mm-kanban-card" id="k-<?= (int) $t['id'] ?>" data-task-id="<?= (int) $t['id'] ?>" draggable="true" ondragstart="dragTaskCard(event, 'k-<?= (int) $t['id'] ?>')">
                         <div class="d-flex justify-content-between align-items-center mb-2">
                             <span class="mm-badge <?= $t['priority'] === 'High' ? 'mm-badge-danger' : 'mm-badge-warning' ?>"><?= e($t['priority']) ?></span>
                             <span style="font-size:11.5px;color:var(--mm-text-secondary);"><?= e($t['due_date']) ?></span>
                         </div>
                         <div class="fw-semibold mb-2" style="font-size:13.5px;"><?= e($t['title']) ?></div>
                         <div class="d-flex align-items-center justify-content-between">
-                            <span class="mm-avatar mm-avatar-sm" style="background:<?= e($t['assignee_color']) ?>;"><?= e($t['assignee_initials']) ?></span>
-                            <span style="font-size:11.5px;color:var(--mm-text-secondary);"><?= e($t['meeting_id']) ?></span>
+                            <span class="mm-avatar mm-avatar-sm" style="background:<?= e($t['assignee_color'] ?: '#5146E5') ?>;"><?= e(initials($aName)) ?></span>
+                            <span style="font-size:11.5px;color:var(--mm-text-secondary);"><?= e($t['meeting_code'] ?: $t['task_code']) ?></span>
                         </div>
                     </div>
                 <?php endforeach; ?>
@@ -122,13 +129,13 @@
 
 <!-- Calendar View -->
 <div id="taskCalendarView" class="d-none mm-card p-4">
-    <h5 class="mb-3" style="font-size:15.5px;">Upcoming Deadlines — December 2026</h5>
+    <h5 class="mb-3" style="font-size:15.5px;">Task Deadlines</h5>
     <div class="d-grid gap-2">
         <?php foreach ($tasks as $t): ?>
             <div class="d-flex align-items-center justify-content-between p-3 rounded-3 border" style="border-color:var(--mm-border) !important;">
                 <div>
                     <div class="fw-semibold"><?= e($t['due_date']) ?> — <?= e($t['title']) ?></div>
-                    <div style="font-size:12.5px;color:var(--mm-text-secondary);">Assignee: <?= e($t['assignee']) ?> · Status: <?= e($t['status']) ?></div>
+                    <div style="font-size:12.5px;color:var(--mm-text-secondary);">Assignee: <?= e($t['assignee_name'] ?: 'Unassigned') ?> · Status: <?= e($t['status']) ?></div>
                 </div>
                 <span class="mm-badge mm-badge-primary"><?= e($t['priority']) ?></span>
             </div>
@@ -144,27 +151,37 @@
                 <h5 class="modal-title fw-bold">Create Action Item</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
-            <form class="needs-validation" novalidate onsubmit="event.preventDefault(); if(this.checkValidity()){ bootstrap.Modal.getInstance(document.getElementById('mmCreateTaskModal')).hide(); MeetMind.toast('Task created and assignee notified!','success'); } this.classList.add('was-validated');">
+            <form method="POST" action="<?= e(url('/tasks/create')) ?>" class="needs-validation" novalidate>
+                <?= csrf_field() ?>
                 <div class="modal-body d-grid gap-3">
                     <div>
                         <label class="mm-label">Task Title *</label>
-                        <input type="text" class="mm-input form-control" required>
+                        <input type="text" name="title" class="mm-input form-control" required>
+                    </div>
+                    <div>
+                        <label class="mm-label">Related Meeting (Optional)</label>
+                        <select name="meeting_id" class="mm-select">
+                            <option value="">None (Manual Task)</option>
+                            <?php foreach ($meetings as $m): ?>
+                                <option value="<?= (int) $m['db_id'] ?>"><?= e($m['id'] . ' — ' . $m['title']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
                     </div>
                     <div class="row g-2">
                         <div class="col-sm-6">
                             <label class="mm-label">Assign To</label>
-                            <select class="mm-select">
-                                <?php foreach ($team as $mb): ?><option><?= e($mb['name']) ?></option><?php endforeach; ?>
+                            <select name="assigned_to" class="mm-select">
+                                <?php foreach ($team as $mb): ?><option value="<?= (int) $mb['id'] ?>"><?= e($mb['name']) ?></option><?php endforeach; ?>
                             </select>
                         </div>
                         <div class="col-sm-6">
                             <label class="mm-label">Priority</label>
-                            <select class="mm-select"><option>High</option><option selected>Medium</option><option>Low</option></select>
+                            <select name="priority" class="mm-select"><option>High</option><option selected>Medium</option><option>Low</option></select>
                         </div>
                     </div>
                     <div>
                         <label class="mm-label">Due Date</label>
-                        <input type="date" class="mm-input" value="2026-12-21">
+                        <input type="date" name="due_date" class="mm-input" value="<?= date('Y-m-d', strtotime('+5 days')) ?>">
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -185,11 +202,9 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
-                <div class="p-3 rounded-3 mb-3" style="background:var(--mm-surface-subtle);font-size:13px;">
-                    <strong>Marcus Vance:</strong> Compliance PDF assets uploaded; wiring settings modal today.
-                </div>
-                <form onsubmit="event.preventDefault(); MeetMind.toast('Comment posted!','success'); this.reset();">
-                    <textarea class="mm-textarea mb-2" rows="2" placeholder="Add a comment..." required></textarea>
+                <div id="taskCommentsList" class="d-grid gap-2 mb-3"></div>
+                <form onsubmit="event.preventDefault(); postTaskComment();">
+                    <textarea id="taskCommentInput" class="mm-textarea mb-2" rows="2" placeholder="Add a comment..." required></textarea>
                     <button type="submit" class="btn-mm-primary btn-sm">Post Comment</button>
                 </form>
             </div>
@@ -198,19 +213,49 @@
 </div>
 
 <script>
+let activeTaskId = null;
 let draggedTaskId = null;
 function dragTaskCard(e, id) { draggedTaskId = id; }
-function dropTaskCard(e, col) {
+async function dropTaskCard(e, col) {
     e.preventDefault();
     const card = document.getElementById(draggedTaskId);
-    if (card) {
+    if (!card) return;
+    try {
+        await MeetMind.api('<?= e(url('/tasks/update-status')) ?>', { id: card.dataset.taskId, status: col });
         e.currentTarget.appendChild(card);
         MeetMind.toast(`Moved task to "${col}"`, 'success');
-    }
+    } catch (err) { MeetMind.toast(err.message, 'danger'); }
 }
-function openTaskComments(title) {
+async function updateTaskStatus(id, status) {
+    try {
+        await MeetMind.api('<?= e(url('/tasks/update-status')) ?>', { id, status });
+        MeetMind.toast('Task status saved', 'success');
+    } catch (e) { MeetMind.toast(e.message, 'danger'); }
+}
+async function openTaskComments(taskId, title) {
+    activeTaskId = taskId;
     document.getElementById('taskCommentTitle').textContent = title;
+    const list = document.getElementById('taskCommentsList');
+    list.innerHTML = '<div style="font-size:12.5px;color:var(--mm-text-secondary);">Loading comments...</div>';
     new bootstrap.Modal(document.getElementById('mmTaskCommentsModal')).show();
+    try {
+        const data = await MeetMind.api('<?= e(url('/tasks/comments?task_id=')) ?>' + taskId, {}, 'GET');
+        list.innerHTML = data.comments.length
+            ? data.comments.map(c => `<div class="p-2 rounded-3" style="background:var(--mm-surface-subtle);font-size:13px;"><strong>${c.author_name}:</strong> ${c.comment_text}</div>`).join('')
+            : '<div style="font-size:12.5px;color:var(--mm-text-secondary);">No comments yet.</div>';
+    } catch (e) { list.innerHTML = ''; }
+}
+async function postTaskComment() {
+    const input = document.getElementById('taskCommentInput');
+    const comment = input.value.trim();
+    if (!comment || !activeTaskId) return;
+    try {
+        const res = await MeetMind.api('<?= e(url('/tasks/comment')) ?>', { task_id: activeTaskId, comment });
+        const list = document.getElementById('taskCommentsList');
+        list.innerHTML += `<div class="p-2 rounded-3" style="background:var(--mm-surface-subtle);font-size:13px;"><strong>${res.author}:</strong> ${res.comment}</div>`;
+        input.value = '';
+        MeetMind.toast('Comment posted!', 'success');
+    } catch (e) { MeetMind.toast(e.message, 'danger'); }
 }
 document.querySelectorAll('.task-view-btn').forEach(btn => {
     btn.addEventListener('click', () => {

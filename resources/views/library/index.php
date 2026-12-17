@@ -1,7 +1,7 @@
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
     <div>
         <h2 style="font-size:22px;">Meeting Library & AI Search</h2>
-        <p class="mb-0" style="color:var(--mm-text-secondary);font-size:13.5px;">Search recordings, summaries, transcripts, and ask AI across authorized meetings</p>
+        <p class="mb-0" style="color:var(--mm-text-secondary);font-size:13.5px;">Search recordings, summaries, transcripts, and ask AI across authorized organization meetings</p>
     </div>
 </div>
 
@@ -10,21 +10,19 @@
     <div class="d-flex align-items-center gap-2 mb-2">
         <i data-lucide="sparkles" style="width:18px;height:18px;color:var(--mm-ai);"></i>
         <h5 style="font-size:16px;">Ask MeetMind AI</h5>
-        <span class="mm-badge mm-badge-ai">Permission-Scoped</span>
+        <span class="mm-badge mm-badge-ai">MySQL + Gemini Scoped</span>
     </div>
     <form class="d-flex flex-wrap gap-2 mb-3" onsubmit="event.preventDefault(); runAiLibrarySearch();">
-        <input type="text" id="libAiQuery" class="mm-input flex-grow-1" placeholder="Ask e.g. 'What decisions were made about the SOC2 compliance hub?'" value="What did we discuss in the last growth meeting?">
+        <input type="text" id="libAiQuery" class="mm-input flex-grow-1" placeholder="Ask anything across your authorized meetings...">
         <button type="submit" class="btn-mm-ai px-4">Ask AI</button>
     </form>
     <div class="d-flex flex-wrap gap-2 mb-3">
-        <button type="button" class="btn-mm-secondary btn-sm" onclick="setAiPrompt('What did we discuss in the last growth meeting?')">Last growth meeting?</button>
-        <button type="button" class="btn-mm-secondary btn-sm" onclick="setAiPrompt('What decisions were made about the new project?')">Project decisions?</button>
+        <button type="button" class="btn-mm-secondary btn-sm" onclick="setAiPrompt('Summarize our recent meetings')">Summarize recent meetings</button>
         <button type="button" class="btn-mm-secondary btn-sm" onclick="setAiPrompt('Which tasks are still pending?')">Pending tasks?</button>
-        <button type="button" class="btn-mm-secondary btn-sm" onclick="setAiPrompt('Who was assigned the compliance task?')">Who owns compliance?</button>
+        <button type="button" class="btn-mm-secondary btn-sm" onclick="setAiPrompt('What key decisions were made?')">Key decisions?</button>
     </div>
-    <div id="libAiAnswer" class="p-3 rounded-3 border" style="background:var(--mm-card);border-color:var(--mm-border) !important;font-size:13.5px;">
-        <strong>MeetMind AI Answer (from authorized meetings MM-4810 & MM-4804):</strong>
-        <p class="mb-1 mt-1">In the <strong>Weekly Growth & Enterprise Pipeline Review (Dec 14)</strong>, the team reported a 28% lift in trial-to-paid conversion (19.4%), with 34% of new workspaces coming from shared AI summary links. Key decision: ship the self-serve SOC2 Compliance Hub in v2.5 by Dec 22 (assigned to Marcus Vance).</p>
+    <div id="libAiAnswer" class="p-3 rounded-3 border" style="background:var(--mm-card);border-color:var(--mm-border) !important;font-size:13.5px;white-space:pre-line;">
+        Ask a question above to query authorized summaries and tasks from MySQL.
     </div>
 </div>
 
@@ -32,7 +30,7 @@
 <div class="mm-card">
     <div class="p-3 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2" style="border-color:var(--mm-border) !important;">
         <div class="d-flex flex-wrap gap-2">
-            <input type="search" id="libSearch" class="mm-input" style="max-width:260px;" placeholder="Filter by title or participant...">
+            <input type="search" id="libSearch" class="mm-input" style="max-width:260px;" placeholder="Filter by title or host...">
             <select id="libDeptFilter" class="mm-select" style="max-width:170px;">
                 <option value="">All Departments</option>
                 <option>Growth</option>
@@ -53,34 +51,37 @@
             <thead>
                 <tr>
                     <th>Meeting Asset</th>
-                    <th>Type</th>
+                    <th>Intelligence</th>
                     <th>Department</th>
                     <th>Date</th>
-                    <th>Size / Duration</th>
+                    <th>Duration</th>
                     <th class="text-end">Actions</th>
                 </tr>
             </thead>
             <tbody>
                 <?php foreach ($items as $item): ?>
                     <tr class="lib-row"
-                        data-dept="<?= e($item['department']) ?>"
-                        data-archived="<?= $item['archived'] ? 'archived' : 'active' ?>"
-                        data-search="<?= e(strtolower($item['title'] . ' ' . $item['participants'] . ' ' . $item['type'])) ?>">
+                        data-dept="<?= e($item['department'] ?? '') ?>"
+                        data-archived="<?= $item['is_archived'] ? 'archived' : 'active' ?>"
+                        data-search="<?= e(strtolower($item['title'] . ' ' . $item['host_name'] . ' ' . $item['meeting_code'])) ?>">
                         <td>
                             <div class="fw-semibold"><?= e($item['title']) ?></div>
-                            <div style="font-size:12px;color:var(--mm-text-secondary);"><?= e($item['participants']) ?></div>
+                            <div style="font-size:12px;color:var(--mm-text-secondary);"><?= e($item['meeting_code']) ?> · Host: <?= e($item['host_name']) ?> · <?= (int) $item['participant_count'] ?> participants</div>
                         </td>
-                        <td><span class="mm-badge mm-badge-primary"><?= e($item['type']) ?></span></td>
-                        <td><?= e($item['department']) ?></td>
-                        <td><?= e($item['date']) ?></td>
-                        <td style="font-size:12.5px;color:var(--mm-text-secondary);"><?= e($item['size']) ?> · <?= e($item['duration']) ?></td>
+                        <td>
+                            <div class="d-flex gap-1">
+                                <span class="mm-badge <?= $item['has_summary'] ? 'mm-badge-ai' : 'mm-badge-neutral' ?>"><?= $item['has_summary'] ? 'AI Summary' : 'No Summary' ?></span>
+                                <span class="mm-badge mm-badge-primary"><?= (int) $item['transcript_count'] ?> lines</span>
+                            </div>
+                        </td>
+                        <td><?= e($item['department'] ?: 'General') ?></td>
+                        <td><?= e($item['meeting_date']) ?></td>
+                        <td style="font-size:12.5px;color:var(--mm-text-secondary);"><?= (int) $item['duration_minutes'] ?> min</td>
                         <td class="text-end">
                             <div class="d-inline-flex gap-1">
-                                <a href="<?= e(url('/ai-notes?id=' . $item['meeting_id'])) ?>" class="btn-mm-secondary btn-sm py-1 px-2">Open</a>
-                                <button type="button" class="btn-mm-icon" style="width:30px;height:30px;" title="Download Authorized File" onclick="MeetMind.toast('Downloading encrypted archive for <?= e($item['meeting_id']) ?>...','success')">
-                                    <i data-lucide="download" style="width:14px;height:14px;"></i>
-                                </button>
-                                <button type="button" class="btn-mm-icon" style="width:30px;height:30px;" title="Archive Meeting" onclick="MeetMind.toast('Updated archive status for <?= e($item['id']) ?>','primary')">
+                                <a href="<?= e(url('/ai-notes?id=' . $item['meeting_code'])) ?>" class="btn-mm-secondary btn-sm py-1 px-2">Notes</a>
+                                <a href="<?= e(url('/transcripts?id=' . $item['meeting_code'])) ?>" class="btn-mm-secondary btn-sm py-1 px-2">Transcript</a>
+                                <button type="button" class="btn-mm-icon" style="width:30px;height:30px;" title="Toggle Archive" onclick="toggleArchive('<?= e($item['meeting_code']) ?>')">
                                     <i data-lucide="archive" style="width:14px;height:14px;"></i>
                                 </button>
                             </div>
@@ -97,12 +98,23 @@ function setAiPrompt(q) {
     document.getElementById('libAiQuery').value = q;
     runAiLibrarySearch();
 }
-function runAiLibrarySearch() {
+async function runAiLibrarySearch() {
     const q = document.getElementById('libAiQuery').value.trim();
     const box = document.getElementById('libAiAnswer');
     if (!q || !box) return;
-    box.innerHTML = `<strong>MeetMind AI Answer for "${q}":</strong><p class="mb-0 mt-1">Based on your authorized workspace meetings (MM-4810, MM-4804, MM-4798): Marcus Vance owns the SOC2 compliance hub (due Dec 20), Elena Rostova is updating shared summary branding, and Priya Nair is deploying the 680ms diarization canary on Dec 16.</p>`;
-    MeetMind.toast('AI Search completed across authorized meetings', 'success');
+    box.textContent = 'Querying authorized workspace meetings...';
+    try {
+        const res = await MeetMind.api('<?= e(url('/library/ai-search')) ?>', { query: q });
+        box.textContent = res.answer;
+    } catch (e) {
+        box.textContent = e.message;
+    }
+}
+async function toggleArchive(code) {
+    try {
+        await MeetMind.api('<?= e(url('/library/archive')) ?>', { meeting_code: code });
+        location.reload();
+    } catch (e) { MeetMind.toast(e.message, 'danger'); }
 }
 function filterLib() {
     const q = (document.getElementById('libSearch')?.value || '').trim().toLowerCase();

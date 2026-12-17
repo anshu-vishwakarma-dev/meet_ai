@@ -39,22 +39,21 @@ $navGroups = [
         </button>
     </div>
 
-    <!-- Organization Switcher -->
+    <!-- Organization Info -->
     <div class="mm-org-switcher dropdown">
         <button class="mm-org-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false">
             <div class="d-flex align-items-center gap-2 min-width-0">
-                <span class="mm-avatar mm-avatar-sm" style="background:#0F172A;border-radius:7px;">AL</span>
+                <span class="mm-avatar mm-avatar-sm" style="background:#0F172A;border-radius:7px;"><?= e(initials($user['organization'])) ?></span>
                 <div class="mm-org-meta text-truncate">
                     <div class="fw-semibold text-truncate" style="font-size:12.5px;"><?= e($user['organization']) ?></div>
-                    <div style="font-size:11px;color:var(--mm-text-secondary);">Enterprise · 64 seats</div>
+                    <div style="font-size:11px;color:var(--mm-text-secondary);"><?= e($user['plan_name'] ?? 'Enterprise') ?> Plan</div>
                 </div>
             </div>
             <i data-lucide="chevrons-up-down" class="mm-org-chevron" style="width:14px;height:14px;color:var(--mm-text-secondary);"></i>
         </button>
         <ul class="dropdown-menu w-100">
-            <li><h6 class="dropdown-header">Switch Organization</h6></li>
-            <li><a class="dropdown-item active" href="<?= e(url('/dashboard')) ?>"><span class="mm-badge mm-badge-primary">Current</span> Acme Labs Inc.</a></li>
-            <li><a class="dropdown-item" href="#" onclick="MeetMind.toast('Switched workspace to Nova Design Studio','success');return false;">Nova Design Studio</a></li>
+            <li><h6 class="dropdown-header">Active Organization</h6></li>
+            <li><a class="dropdown-item active" href="<?= e(url('/dashboard')) ?>"><span class="mm-badge mm-badge-primary"><?= e($user['org_code'] ?? 'ORG') ?></span> <?= e($user['organization']) ?></a></li>
             <li><hr class="dropdown-divider"></li>
             <li><a class="dropdown-item" href="<?= e(url('/settings?tab=profile')) ?>"><i data-lucide="building-2" style="width:15px;height:15px;"></i> Organization Info</a></li>
         </ul>

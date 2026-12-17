@@ -1,38 +1,119 @@
 window.RoomUI = (() => {
-    const baseParticipants = [
-        { id: 'local', name: 'Aarav Mehta (You)', role: 'Host', color: '#5146E5', mic: true, cam: true, speaking: true, hand: false, quality: 'HD' },
-        { id: 'p2', name: 'Elena Rostova', role: 'Co-Host', color: '#8B5CF6', mic: true, cam: false, speaking: false, hand: false, quality: 'HD' },
-        { id: 'p3', name: 'Marcus Vance', role: 'Participant', color: '#0EA5E9', mic: false, cam: false, speaking: false, hand: true, quality: 'HD' },
-        { id: 'p4', name: 'Priya Nair', role: 'Participant', color: '#16A34A', mic: true, cam: false, speaking: false, hand: false, quality: 'Good' },
-        { id: 'p5', name: 'Lucas Chen', role: 'Participant', color: '#F59E0B', mic: false, cam: false, speaking: false, hand: false, quality: 'HD' },
-        { id: 'p6', name: 'Nadia Patel', role: 'Participant', color: '#EC4899', mic: true, cam: false, speaking: false, hand: false, quality: 'Good' },
-    ];
-
-    const simCounts = [4, 1, 2, 6];
-    let simIndex = 0;
+    let lkRoom = null;
+    let participantsMap = new Map();
     let currentPage = 0;
     let pinnedId = null;
     let localStream = null;
+    let screenStream = null;
+    let micEnabled = true;
+    let camEnabled = true;
     let screenSharing = false;
-    let recording = true;
+    let handRaised = false;
+    let roomSeconds = 0;
+    let speechRec = null;
+    let captionsOn = false;
 
-    function getVisibleParticipants() {
-        const count = simCounts[simIndex];
-        return baseParticipants.slice(0, count);
+    const palette = ['#5146E5', '#8B5CF6', '#0EA5E9', '#16A34A', '#F59E0B', '#EC4899'];
+
+    function pickColor(identity) {
+        let sum = 0;
+        for (let i = 0; i < identity.length; i++) sum += identity.charCodeAt(i);
+        return palette[sum % palette.length];
+    }
+
+    function setConnectionStatus(text, cls = 'text-success') {
+        const badge = document.getElementById('mmLiveKitStatusBadge');
+        if (!badge) return;
+        badge.className = `${cls} d-inline-flex align-items-center gap-1`;
+        badge.innerHTML = `<i data-lucide="wifi" style="width:12px;height:12px;"></i> ${text}`;
+        if (window.lucide) lucide.createIcons({ nodes: [badge] });
+    }
+
+    function seedInitialLocalParticipant() {
+        const roomEl = document.getElementById('mmLiveRoom');
+        const userName = roomEl?.dataset.userName || 'You';
+        const prefs = JSON.parse(sessionStorage.getItem('mm_prejoin_prefs') || '{}');
+        micEnabled = prefs.mic !== false;
+        camEnabled = prefs.cam !== false;
+        if (prefs.name) userName;
+
+        participantsMap.set('local', {
+            id: 'local',
+            identity: 'local',
+            name: `${prefs.name || userName} (You)`,
+            role: 'Host',
+            color: '#5146E5',
+            mic: micEnabled,
+            cam: camEnabled,
+            speaking: false,
+            hand: false,
+            quality: 'HD',
+            videoTrack: null,
+            screenTrack: null,
+        });
+
+        document.getElementById('ctrlMicBtn')?.classList.toggle('muted', !micEnabled);
+        document.getElementById('ctrlCamBtn')?.classList.toggle('muted', !camEnabled);
+    }
+
+    function syncRemoteParticipants() {
+        if (!lkRoom) return;
+        const localId = lkRoom.localParticipant?.identity;
+        // Keep local entry, refresh remotes from LiveKit room
+        const localEntry = participantsMap.get('local');
+        participantsMap.clear();
+        if (localEntry) {
+            localEntry.identity = localId || 'local';
+            participantsMap.set('local', localEntry);
+        }
+
+        lkRoom.remoteParticipants.forEach((rp) => {
+            let videoTrack = null;
+            let screenTrack = null;
+            let micOn = false;
+            let camOn = false;
+
+            rp.trackPublications.forEach((pub) => {
+                if (pub.kind === 'audio' && !pub.isMuted) micOn = true;
+                if (pub.kind === 'video') {
+                    if (pub.source === LivekitClient.Track.Source.ScreenShare && pub.track) {
+                        screenTrack = pub.track;
+                    } else if (pub.track && !pub.isMuted) {
+                        camOn = true;
+                        videoTrack = pub.track;
+                    }
+                }
+            });
+
+            participantsMap.set(rp.identity, {
+                id: rp.identity,
+                identity: rp.identity,
+                name: rp.name || rp.identity,
+                role: 'Participant',
+                color: pickColor(rp.identity),
+                mic: micOn,
+                cam: camOn,
+                speaking: rp.isSpeaking,
+                hand: false,
+                quality: 'HD',
+                videoTrack,
+                screenTrack,
+            });
+        });
     }
 
     function renderGrid() {
         const grid = document.getElementById('mmVideoGrid');
         if (!grid) return;
-        const all = getVisibleParticipants();
+        const all = Array.from(participantsMap.values());
         const perPage = 4;
-        const totalPages = Math.ceil(all.length / perPage);
+        const totalPages = Math.max(1, Math.ceil(all.length / perPage));
         if (currentPage >= totalPages) currentPage = 0;
 
         const slice = all.length > 4 ? all.slice(currentPage * perPage, currentPage * perPage + perPage) : all;
 
         grid.className = 'mm-video-grid ' + (
-            all.length === 1 ? 'grid-1' :
+            all.length <= 1 ? 'grid-1' :
             all.length === 2 ? 'grid-2' :
             all.length <= 4 ? 'grid-4' : 'grid-many'
         );
@@ -51,10 +132,15 @@ window.RoomUI = (() => {
         grid.innerHTML = slice.map(p => {
             const isPinned = pinnedId === p.id;
             const initials = p.name.replace('(You)', '').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+            const isScreen = (p.id === 'local' && screenSharing && !!screenStream) || (p.id !== 'local' && !!p.screenTrack);
+            const mirrorVideo = p.id === 'local' && !isScreen;
+            const hasLocalMedia = p.id === 'local' && ((screenSharing && screenStream) || (p.cam && (p.videoTrack || localStream)));
+            const hasRemoteMedia = p.id !== 'local' && (p.screenTrack || (p.cam && p.videoTrack));
+
             return `
-            <div class="mm-video-tile ${p.speaking ? 'active-speaker' : ''} ${isPinned ? 'pinned' : ''}">
-                ${p.id === 'local' && localStream && p.cam
-                    ? `<video id="mmLocalVideoEl" autoplay muted playsinline></video>`
+            <div class="mm-video-tile ${p.speaking ? 'active-speaker' : ''} ${isPinned ? 'pinned' : ''} ${isScreen ? 'is-screen' : ''}" data-tile-id="${p.id}">
+                ${(hasLocalMedia || hasRemoteMedia)
+                    ? `<video id="vid-${p.id}" class="${mirrorVideo ? 'mm-mirror' : ''}" autoplay ${p.id === 'local' ? 'muted' : ''} playsinline></video>`
                     : `<div class="mm-tile-avatar" style="background:${p.color};">${initials}</div>`
                 }
                 <div class="mm-tile-overlay-top">
@@ -77,10 +163,26 @@ window.RoomUI = (() => {
             </div>`;
         }).join('');
 
-        const localVid = document.getElementById('mmLocalVideoEl');
-        if (localVid && localStream) {
-            localVid.srcObject = localStream;
-        }
+        // Attach video tracks to rendered <video> tags
+        slice.forEach(p => {
+            const vidEl = document.getElementById(`vid-${p.id}`);
+            if (!vidEl) return;
+            if (p.id === 'local') {
+                if (screenSharing && screenStream) {
+                    vidEl.srcObject = screenStream;
+                } else if (p.videoTrack && typeof p.videoTrack.attach === 'function') {
+                    p.videoTrack.attach(vidEl);
+                } else if (localStream) {
+                    vidEl.srcObject = localStream;
+                }
+            } else {
+                const track = p.screenTrack || p.videoTrack;
+                if (track && typeof track.attach === 'function') {
+                    track.attach(vidEl);
+                }
+            }
+        });
+
         if (window.lucide) lucide.createIcons({ nodes: [grid] });
         renderParticipantsList();
     }
@@ -88,9 +190,9 @@ window.RoomUI = (() => {
     function renderParticipantsList(filter = '') {
         const list = document.getElementById('mmParticipantsList');
         if (!list) return;
-        const all = getVisibleParticipants().filter(p => p.name.toLowerCase().includes(filter.toLowerCase()));
+        const all = Array.from(participantsMap.values()).filter(p => p.name.toLowerCase().includes(filter.toLowerCase()));
         const countEl = document.getElementById('mmParticipantCountLabel');
-        if (countEl) countEl.textContent = String(getVisibleParticipants().length);
+        if (countEl) countEl.textContent = String(participantsMap.size);
 
         list.innerHTML = all.map(p => `
             <div class="d-flex align-items-center justify-content-between p-2 rounded-3" style="background:#1E293B;">
@@ -102,38 +204,152 @@ window.RoomUI = (() => {
                     </div>
                 </div>
                 <div class="d-flex align-items-center gap-1">
-                    <button type="button" class="btn btn-sm btn-dark p-1" title="Mute (Host)" onclick="RoomUI.muteParticipant('${p.id}')">
+                    <button type="button" class="btn btn-sm btn-dark p-1" title="Mic Status">
                         <i data-lucide="${p.mic ? 'mic' : 'mic-off'}" style="width:14px;height:14px;color:${p.mic ? '#4ADE80' : '#F87171'};"></i>
                     </button>
-                    ${p.id !== 'local' ? `
-                    <button type="button" class="btn btn-sm btn-dark p-1 text-danger" title="Remove (Host)" onclick="MeetMind.toast('Removed ${p.name} from room','warning')">
-                        <i data-lucide="user-minus" style="width:14px;height:14px;"></i>
-                    </button>` : ''}
                 </div>
             </div>
         `).join('');
         if (window.lucide) lucide.createIcons({ nodes: [list] });
     }
 
-    async function initMedia(isPrejoin) {
+    function publishData(type, payload = {}) {
+        if (!lkRoom?.localParticipant) return;
+        try {
+            const bytes = new TextEncoder().encode(JSON.stringify({ type, ...payload }));
+            lkRoom.localParticipant.publishData(bytes, { reliable: true });
+        } catch {
+            // Ignore if disconnected
+        }
+    }
+
+    async function connectLiveKit() {
+        const roomEl = document.getElementById('mmLiveRoom');
+        if (!roomEl) return;
+        const lkUrl = roomEl.dataset.livekitUrl;
+        const lkToken = roomEl.dataset.livekitToken;
+
+        if (!window.LivekitClient || !lkUrl || !lkToken) {
+            setConnectionStatus('Local Media Mode', 'text-info');
+            await startFallbackLocalMedia();
+            return;
+        }
+
+        try {
+            const { Room, RoomEvent, Track } = window.LivekitClient;
+            lkRoom = new Room({ adaptiveStream: true, dynacast: true });
+
+            lkRoom
+                .on(RoomEvent.Connected, async () => {
+                    setConnectionStatus('LiveKit Cloud Connected', 'text-success');
+                    try {
+                        await lkRoom.localParticipant.setMicrophoneEnabled(micEnabled);
+                        await lkRoom.localParticipant.setCameraEnabled(camEnabled);
+                        const camPub = lkRoom.localParticipant.getTrackPublication(Track.Source.Camera);
+                        const localP = participantsMap.get('local');
+                        if (localP && camPub?.track) localP.videoTrack = camPub.track;
+                    } catch {
+                        MeetMind.toast('Connected to LiveKit (no hardware mic/cam detected)', 'warning');
+                    }
+                    syncRemoteParticipants();
+                    renderGrid();
+                })
+                .on(RoomEvent.ParticipantConnected, () => {
+                    syncRemoteParticipants();
+                    renderGrid();
+                })
+                .on(RoomEvent.ParticipantDisconnected, () => {
+                    syncRemoteParticipants();
+                    renderGrid();
+                })
+                .on(RoomEvent.TrackSubscribed, (track) => {
+                    if (track.kind === 'audio') {
+                        const audioEl = track.attach();
+                        audioEl.className = 'd-none';
+                        document.body.appendChild(audioEl);
+                    }
+                    syncRemoteParticipants();
+                    renderGrid();
+                })
+                .on(RoomEvent.TrackUnsubscribed, (track) => {
+                    track.detach().forEach(el => el.remove());
+                    syncRemoteParticipants();
+                    renderGrid();
+                })
+                .on(RoomEvent.TrackMuted, () => { syncRemoteParticipants(); renderGrid(); })
+                .on(RoomEvent.TrackUnmuted, () => { syncRemoteParticipants(); renderGrid(); })
+                .on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+                    const speakerIds = new Set(speakers.map(s => s.identity));
+                    participantsMap.forEach(p => {
+                        p.speaking = speakerIds.has(p.identity) || (p.id === 'local' && speakerIds.has(lkRoom.localParticipant?.identity));
+                    });
+                    renderGrid();
+                })
+                .on(RoomEvent.DataReceived, (payload, participant) => {
+                    try {
+                        const data = JSON.parse(new TextDecoder().decode(payload));
+                        if (data.type === 'reaction' && data.emoji) {
+                            spawnFloatingEmoji(data.emoji);
+                        } else if (data.type === 'hand' && participant) {
+                            const rp = participantsMap.get(participant.identity);
+                            if (rp) { rp.hand = !!data.raised; renderGrid(); }
+                        } else if (data.type === 'chat' && data.message && window.ChatUI) {
+                            window.ChatUI.appendMessage(data.message);
+                        } else if (data.type === 'room_ended' && data.redirect) {
+                            location.href = data.redirect;
+                        }
+                    } catch {
+                        // ignore malformed data packets
+                    }
+                })
+                .on(RoomEvent.Disconnected, () => {
+                    setConnectionStatus('Disconnected', 'text-danger');
+                });
+
+            await lkRoom.connect(lkUrl, lkToken);
+        } catch (err) {
+            console.warn('LiveKit connection fallback:', err);
+            setConnectionStatus('Local Preview (LiveKit offline)', 'text-warning');
+            await startFallbackLocalMedia();
+        }
+    }
+
+    async function startFallbackLocalMedia() {
+        if (!navigator.mediaDevices?.getUserMedia) return;
+        try {
+            localStream = await navigator.mediaDevices.getUserMedia({ video: camEnabled, audio: micEnabled });
+            renderGrid();
+        } catch {
+            // Device unavailable; avatar tile stays visible
+        }
+    }
+
+    async function initPrejoinMedia() {
         if (!navigator.mediaDevices?.getUserMedia) return;
         try {
             localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-            if (isPrejoin) {
-                const pv = document.getElementById('prejoinVideo');
-                const fb = document.getElementById('prejoinAvatarFallback');
-                if (pv) {
-                    pv.srcObject = localStream;
-                    pv.classList.remove('d-none');
-                    fb?.classList.add('d-none');
+            const pv = document.getElementById('prejoinVideo');
+            const fb = document.getElementById('prejoinAvatarFallback');
+            if (pv) {
+                pv.srcObject = localStream;
+                pv.classList.remove('d-none');
+                fb?.classList.add('d-none');
+            }
+            if (navigator.mediaDevices.enumerateDevices) {
+                const devs = await navigator.mediaDevices.enumerateDevices();
+                const micSel = document.getElementById('prejoinMicSelect');
+                const spkSel = document.getElementById('prejoinSpeakerSelect');
+                if (micSel) {
+                    const mics = devs.filter(d => d.kind === 'audioinput');
+                    if (mics.length) micSel.innerHTML = mics.map((d, i) => `<option value="${d.deviceId}">${d.label || 'Microphone ' + (i + 1)}</option>`).join('');
                 }
-            } else {
-                renderGrid();
+                if (spkSel) {
+                    const spks = devs.filter(d => d.kind === 'audiooutput');
+                    if (spks.length) spkSel.innerHTML = spks.map((d, i) => `<option value="${d.deviceId}">${d.label || 'Speaker ' + (i + 1)}</option>`).join('');
+                }
             }
-        } catch (err) {
-            if (isPrejoin) {
-                document.getElementById('prejoinDeviceAlert')?.classList.remove('d-none');
-            }
+        } catch {
+            document.getElementById('prejoinDeviceAlert')?.classList.remove('d-none');
         }
     }
 
@@ -141,47 +357,87 @@ window.RoomUI = (() => {
         const target = document.getElementById(`panel-${name}`);
         const isOpen = target && !target.classList.contains('d-none');
         closePanels();
-        if (target && !isOpen) {
-            target.classList.remove('d-none');
-            if (name === 'chat') document.getElementById('mmChatUnreadDot')?.classList.add('d-none');
-        }
+        if (target && !isOpen) target.classList.remove('d-none');
     }
 
     function closePanels() {
         document.querySelectorAll('.mm-room-panel').forEach(p => p.classList.add('d-none'));
     }
 
-    function toggleMic() {
-        const me = baseParticipants[0];
-        me.mic = !me.mic;
-        document.getElementById('ctrlMicBtn')?.classList.toggle('muted', !me.mic);
-        if (localStream) localStream.getAudioTracks().forEach(t => (t.enabled = me.mic));
+    async function toggleMic() {
+        micEnabled = !micEnabled;
+        const me = participantsMap.get('local');
+        if (me) me.mic = micEnabled;
+        document.getElementById('ctrlMicBtn')?.classList.toggle('muted', !micEnabled);
+        if (lkRoom?.localParticipant) {
+            await lkRoom.localParticipant.setMicrophoneEnabled(micEnabled).catch(() => {});
+        } else if (localStream) {
+            localStream.getAudioTracks().forEach(t => (t.enabled = micEnabled));
+        }
         renderGrid();
     }
 
-    function toggleCam() {
-        const me = baseParticipants[0];
-        me.cam = !me.cam;
-        document.getElementById('ctrlCamBtn')?.classList.toggle('muted', !me.cam);
-        if (localStream) localStream.getVideoTracks().forEach(t => (t.enabled = me.cam));
+    async function toggleCam() {
+        camEnabled = !camEnabled;
+        const me = participantsMap.get('local');
+        if (me) me.cam = camEnabled;
+        document.getElementById('ctrlCamBtn')?.classList.toggle('muted', !camEnabled);
+        if (lkRoom?.localParticipant) {
+            await lkRoom.localParticipant.setCameraEnabled(camEnabled).catch(() => {});
+            const camPub = lkRoom.localParticipant.getTrackPublication(window.LivekitClient.Track.Source.Camera);
+            if (me) me.videoTrack = camEnabled ? (camPub?.track || null) : null;
+        } else if (localStream) {
+            localStream.getVideoTracks().forEach(t => (t.enabled = camEnabled));
+        }
         renderGrid();
     }
 
     async function toggleScreenShare() {
-        screenSharing = !screenSharing;
+        if (!screenSharing) {
+            try {
+                if (lkRoom?.localParticipant) {
+                    await lkRoom.localParticipant.setScreenShareEnabled(true);
+                    const pub = lkRoom.localParticipant.getTrackPublication(window.LivekitClient.Track.Source.ScreenShare);
+                    if (pub?.track?.mediaStreamTrack) {
+                        screenStream = new MediaStream([pub.track.mediaStreamTrack]);
+                    }
+                } else if (navigator.mediaDevices?.getDisplayMedia) {
+                    screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+                }
+                const screenVidTrack = screenStream?.getVideoTracks?.()[0];
+                if (screenVidTrack) {
+                    screenVidTrack.onended = () => {
+                        if (screenSharing) toggleScreenShare();
+                    };
+                }
+                screenSharing = true;
+            } catch {
+                MeetMind.toast('Screen share cancelled or blocked', 'warning');
+                return;
+            }
+        } else {
+            if (lkRoom?.localParticipant) {
+                await lkRoom.localParticipant.setScreenShareEnabled(false).catch(() => {});
+            }
+            screenStream?.getTracks().forEach(t => t.stop());
+            screenStream = null;
+            screenSharing = false;
+        }
         document.getElementById('ctrlShareBtn')?.classList.toggle('active-primary', screenSharing);
         document.getElementById('mmScreenShareBanner')?.classList.toggle('d-none', !screenSharing);
-        MeetMind.toast(screenSharing ? 'Screen sharing started' : 'Screen sharing stopped', 'primary');
-    }
-
-    function toggleHand() {
-        const me = baseParticipants[0];
-        me.hand = !me.hand;
-        document.getElementById('ctrlHandBtn')?.classList.toggle('active-primary', me.hand);
         renderGrid();
     }
 
-    function sendReaction(emoji) {
+    function toggleHand() {
+        handRaised = !handRaised;
+        const me = participantsMap.get('local');
+        if (me) me.hand = handRaised;
+        document.getElementById('ctrlHandBtn')?.classList.toggle('active-primary', handRaised);
+        publishData('hand', { raised: handRaised });
+        renderGrid();
+    }
+
+    function spawnFloatingEmoji(emoji) {
         const stage = document.getElementById('mmVideoArea');
         if (!stage) return;
         const el = document.createElement('div');
@@ -192,29 +448,88 @@ window.RoomUI = (() => {
         setTimeout(() => el.remove(), 2200);
     }
 
+    function sendReaction(emoji) {
+        spawnFloatingEmoji(emoji);
+        publishData('reaction', { emoji });
+    }
+
     function togglePin(id) {
         pinnedId = pinnedId === id ? null : id;
         renderGrid();
     }
 
-    function muteParticipant(id) {
-        const p = baseParticipants.find(x => x.id === id);
-        if (!p) return;
-        p.mic = !p.mic;
-        renderGrid();
-        MeetMind.toast(`${p.mic ? 'Unmuted' : 'Muted'} ${p.name}`, 'primary');
+    function toggleLiveCaptions() {
+        const btn = document.getElementById('mmLiveCaptionBtn');
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) {
+            MeetMind.toast('Browser Speech Recognition is only supported in Chrome/Edge.', 'warning');
+            return;
+        }
+        if (captionsOn && speechRec) {
+            speechRec.stop();
+            captionsOn = false;
+            if (btn) btn.textContent = 'Start Mic Captions';
+            return;
+        }
+        speechRec = new SR();
+        speechRec.continuous = true;
+        speechRec.interimResults = false;
+        speechRec.lang = 'en-US';
+        speechRec.onresult = async (ev) => {
+            const last = ev.results[ev.results.length - 1];
+            const text = last?.[0]?.transcript?.trim();
+            if (!text) return;
+            const roomEl = document.getElementById('mmLiveRoom');
+            const meetingId = Number(roomEl?.dataset.meetingDbId || 0);
+            try {
+                const res = await MeetMind.api(`${window.MM_BASE || ''}/meeting-room/transcript`, {
+                    meeting_id: meetingId,
+                    text,
+                    seconds: roomSeconds,
+                });
+                document.getElementById('mmNoTranscriptHint')?.remove();
+                const feed = document.getElementById('mmLiveTranscriptFeed');
+                if (feed) {
+                    feed.innerHTML += `<div class="p-2 rounded-2" style="background:#0F172A;"><span class="fw-semibold text-primary">${res.speaker}</span> <span class="text-secondary ms-1">${res.time}</span><div class="text-light mt-1">${text.replace(/</g, '&lt;')}</div></div>`;
+                }
+            } catch { /* ignore */ }
+        };
+        speechRec.start();
+        captionsOn = true;
+        if (btn) btn.textContent = 'Stop Captions';
+        MeetMind.toast('Live mic transcription started (saving to MySQL)', 'success');
     }
 
-    function toggleRecording() {
-        recording = !recording;
-        document.getElementById('mmRecordingBadge')?.classList.toggle('d-none', !recording);
-        MeetMind.toast(recording ? 'Recording resumed' : 'Recording paused', 'warning');
+    async function askAi(form) {
+        const input = form.querySelector('input');
+        const q = input?.value.trim();
+        if (!q) return;
+        const ansBox = document.getElementById('mmRoomAiAnswer');
+        ansBox.textContent = 'Querying MeetMind AI...';
+        try {
+            const res = await MeetMind.api(`${window.MM_BASE || ''}/meeting-room/ask-ai`, { query: q });
+            ansBox.textContent = res.answer;
+            input.value = '';
+        } catch (e) {
+            ansBox.textContent = e.message;
+        }
     }
 
-    function cycleSimulatedCount() {
-        simIndex = (simIndex + 1) % simCounts.length;
-        currentPage = 0;
-        renderGrid();
+    function endMeeting(code) {
+        MeetMind.confirmAction({
+            title: 'End meeting for everyone?',
+            text: 'Marks meeting Completed and generates Gemini AI Summary in MySQL.',
+            confirmText: 'End Meeting',
+        }, async () => {
+            try {
+                const res = await MeetMind.api(`${window.MM_BASE || ''}/meeting-room/end`, { meeting_code: code });
+                publishData('room_ended', { redirect: res.redirect });
+                await lkRoom?.disconnect();
+                location.href = res.redirect;
+            } catch (e) {
+                MeetMind.toast(e.message, 'danger');
+            }
+        });
     }
 
     function nextPage() { currentPage++; renderGrid(); }
@@ -222,24 +537,39 @@ window.RoomUI = (() => {
 
     document.addEventListener('DOMContentLoaded', () => {
         if (document.getElementById('prejoinVideo')) {
-            initMedia(true);
-            document.getElementById('prejoinMicBtn')?.addEventListener('click', function () { this.classList.toggle('muted'); });
+            initPrejoinMedia();
+            const prefs = { mic: true, cam: true, name: document.getElementById('prejoinDisplayName')?.value || '' };
+            sessionStorage.setItem('mm_prejoin_prefs', JSON.stringify(prefs));
+
+            document.getElementById('prejoinMicBtn')?.addEventListener('click', function () {
+                this.classList.toggle('muted');
+                prefs.mic = !this.classList.contains('muted');
+                if (localStream) localStream.getAudioTracks().forEach(t => (t.enabled = prefs.mic));
+                sessionStorage.setItem('mm_prejoin_prefs', JSON.stringify(prefs));
+            });
             document.getElementById('prejoinCamBtn')?.addEventListener('click', function () {
                 this.classList.toggle('muted');
-                document.getElementById('prejoinVideo')?.classList.toggle('d-none');
-                document.getElementById('prejoinAvatarFallback')?.classList.toggle('d-none');
+                prefs.cam = !this.classList.contains('muted');
+                document.getElementById('prejoinVideo')?.classList.toggle('d-none', !prefs.cam);
+                document.getElementById('prejoinAvatarFallback')?.classList.toggle('d-none', prefs.cam);
+                if (localStream) localStream.getVideoTracks().forEach(t => (t.enabled = prefs.cam));
+                sessionStorage.setItem('mm_prejoin_prefs', JSON.stringify(prefs));
+            });
+            document.getElementById('prejoinDisplayName')?.addEventListener('input', function () {
+                prefs.name = this.value.trim();
+                sessionStorage.setItem('mm_prejoin_prefs', JSON.stringify(prefs));
             });
         }
         if (document.getElementById('mmLiveRoom')) {
-            initMedia(false);
+            seedInitialLocalParticipant();
             renderGrid();
+            connectLiveKit();
             document.getElementById('mmParticipantSearch')?.addEventListener('input', (e) => renderParticipantsList(e.target.value));
-            let sec = 14 * 60 + 22;
             setInterval(() => {
-                sec++;
-                const h = String(Math.floor(sec / 3600)).padStart(2, '0');
-                const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
-                const s = String(sec % 60).padStart(2, '0');
+                roomSeconds++;
+                const h = String(Math.floor(roomSeconds / 3600)).padStart(2, '0');
+                const m = String(Math.floor((roomSeconds % 3600) / 60)).padStart(2, '0');
+                const s = String(roomSeconds % 60).padStart(2, '0');
                 const el = document.getElementById('mmMeetingTimer');
                 if (el) el.textContent = `${h}:${m}:${s}`;
             }, 1000);
@@ -248,7 +578,7 @@ window.RoomUI = (() => {
 
     return {
         togglePanel, closePanels, toggleMic, toggleCam, toggleScreenShare,
-        toggleHand, sendReaction, togglePin, muteParticipant, toggleRecording,
-        cycleSimulatedCount, nextPage, prevPage
+        toggleHand, sendReaction, togglePin, toggleLiveCaptions, askAi, endMeeting,
+        publishData, nextPage, prevPage
     };
 })();

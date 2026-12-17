@@ -105,6 +105,28 @@ window.MeetMind = (() => {
         });
     }
 
+    function getCsrfToken() {
+        return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+    }
+
+    async function api(endpoint, payload = {}, method = 'POST') {
+        const res = await fetch(endpoint, {
+            method,
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-Token': getCsrfToken(),
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+            body: method === 'GET' ? undefined : JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({ ok: false, error: 'Invalid server response' }));
+        if (!res.ok || data.ok === false) {
+            throw new Error(data.error || 'Request failed');
+        }
+        return data;
+    }
+
     function init() {
         initTheme();
         initSidebar();
@@ -125,5 +147,7 @@ window.MeetMind = (() => {
         toast,
         copyText,
         confirmAction,
+        api,
+        getCsrfToken,
     };
 })();

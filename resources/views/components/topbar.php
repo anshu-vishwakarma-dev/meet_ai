@@ -1,7 +1,7 @@
 <?php
 $user = current_user();
-$notifs = \App\Services\SampleDataService::notifications();
-$unreadCount = count(array_filter($notifs, fn($n) => !$n['read']));
+$notifs = $user ? \App\Models\Notification::forUser((int) $user['id'], (int) $user['organization_id']) : [];
+$unreadCount = count(array_filter($notifs, fn($n) => !(int) $n['is_read']));
 ?>
 <header class="mm-topbar">
     <div class="d-flex align-items-center gap-3 min-width-0">
@@ -55,20 +55,23 @@ $unreadCount = count(array_filter($notifs, fn($n) => !$n['read']));
             <div class="dropdown-menu dropdown-menu-end p-0" style="width:330px;">
                 <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom" style="border-color:var(--mm-border) !important;">
                     <span class="fw-semibold" style="font-size:13px;">Notifications</span>
-                    <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" onclick="MeetMind.toast('All notifications marked as read','success')">Mark all read</button>
+                    <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" onclick="MeetMind.api('<?= e(url('/notifications/mark-all-read')) ?>').then(()=>location.reload()).catch(e=>MeetMind.toast(e.message,'danger'))">Mark all read</button>
                 </div>
                 <div style="max-height:280px;overflow-y:auto;">
                     <?php foreach (array_slice($notifs, 0, 4) as $n): ?>
-                        <a href="<?= e(url($n['link'])) ?>" class="dropdown-item py-2 px-3 align-items-start gap-2" style="white-space:normal;">
+                        <a href="<?= e(url($n['action_url'])) ?>" class="dropdown-item py-2 px-3 align-items-start gap-2" style="white-space:normal;">
                             <span class="mm-avatar mm-avatar-sm" style="background:<?= e($n['color']) ?>18;color:<?= e($n['color']) ?>;">
                                 <i data-lucide="<?= e($n['icon']) ?>" style="width:14px;height:14px;"></i>
                             </span>
                             <div class="flex-grow-1">
                                 <div class="fw-semibold" style="font-size:12.5px;"><?= e($n['title']) ?></div>
-                                <div style="font-size:11.5px;color:var(--mm-text-secondary);"><?= e($n['time']) ?></div>
+                                <div style="font-size:11.5px;color:var(--mm-text-secondary);"><?= e(time_ago($n['created_at'])) ?></div>
                             </div>
                         </a>
                     <?php endforeach; ?>
+                    <?php if (empty($notifs)): ?>
+                        <div class="p-3 text-center" style="font-size:12.5px;color:var(--mm-text-secondary);">No notifications yet</div>
+                    <?php endif; ?>
                 </div>
                 <div class="p-2 border-top text-center" style="border-color:var(--mm-border) !important;">
                     <a href="<?= e(url('/notifications')) ?>" class="fw-semibold" style="font-size:12.5px;">View all notifications</a>
@@ -102,12 +105,10 @@ $unreadCount = count(array_filter($notifs, fn($n) => !$n['read']));
                 <li><hr class="dropdown-divider"></li>
                 <li><a class="dropdown-item" href="<?= e(url('/settings')) ?>"><i data-lucide="user-cog" style="width:15px;height:15px;"></i> Profile & Settings</a></li>
                 <li><a class="dropdown-item" href="<?= e(url('/subscription')) ?>"><i data-lucide="credit-card" style="width:15px;height:15px;"></i> Subscription</a></li>
-                <li><hr class="dropdown-divider"></li>
-                <li><h6 class="dropdown-header">Demo Role Switcher</h6></li>
-                <li><a class="dropdown-item" href="<?= e(url('/switch-role?role=Organization+Owner')) ?>">Organization Owner</a></li>
-                <li><a class="dropdown-item" href="<?= e(url('/switch-role?role=Manager')) ?>">Manager</a></li>
-                <li><a class="dropdown-item" href="<?= e(url('/switch-role?role=Member')) ?>">Member</a></li>
-                <li><a class="dropdown-item text-primary fw-semibold" href="<?= e(url('/switch-role?role=Super+Admin')) ?>"><i data-lucide="shield-check" style="width:15px;height:15px;"></i> Super Admin Portal</a></li>
+                <?php if (!empty($user['is_super_admin'])): ?>
+                    <li><hr class="dropdown-divider"></li>
+                    <li><a class="dropdown-item text-primary fw-semibold" href="<?= e(url('/admin')) ?>"><i data-lucide="shield-check" style="width:15px;height:15px;"></i> Super Admin Portal</a></li>
+                <?php endif; ?>
                 <li><hr class="dropdown-divider"></li>
                 <li><a class="dropdown-item text-danger" href="<?= e(url('/logout')) ?>"><i data-lucide="log-out" style="width:15px;height:15px;"></i> Logout</a></li>
             </ul>

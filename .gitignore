@@ -1,0 +1,16 @@
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# Runtime storage & uploads
+storage/logs/*
+storage/recordings/*
+storage/transcripts/*
+public/uploads/*
+
+# Dependencies & OS files
+vendor/
+node_modules/
+.DS_Store
+Thumbs.db

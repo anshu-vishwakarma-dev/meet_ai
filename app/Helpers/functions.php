@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Helpers\Csrf;
+use App\Helpers\Database;
+
 function base_path(string $path = ''): string
 {
     $root = dirname(__DIR__, 2);
@@ -32,23 +35,36 @@ function load_env(string $envFile): void
 function base_url_prefix(): string
 {
     $scriptName = str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? '/index.php');
-    $dir = rtrim(dirname($scriptName), '/');
+    $dir = rtrim(str_replace('\\', '/', dirname($scriptName)), '/');
     if ($dir === '' || $dir === '.') {
         return '';
     }
-    // If accessed via root .htaccess rewriting into /public, keep clean prefix
     $requestUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
     if (str_ends_with($dir, '/public') && !str_starts_with($requestUri, $dir)) {
         $dir = substr($dir, 0, -strlen('/public'));
     }
-    return $dir === '/' ? '' : $dir;
+    return ($dir === '' || $dir === '/') ? '' : $dir;
 }
 
 function url(string $path = '/'): string
 {
     $prefix = base_url_prefix();
     $clean = '/' . ltrim($path, '/');
-    return ($prefix ?: '') . ($clean === '/' && $prefix ? '/' : $clean);
+    $full = ($prefix !== '' ? $prefix : '') . ($clean === '/' && $prefix !== '' ? '/' : $clean);
+    return preg_replace('#^/+#', '/', $full);
+}
+
+function full_url(string $path = '/'): string
+{
+    if (!empty($_SERVER['HTTP_HOST'])) {
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        return $scheme . '://' . $_SERVER['HTTP_HOST'] . url($path);
+    }
+    $appUrl = rtrim((string) ($_ENV['APP_URL'] ?? 'http://localhost/meet'), '/');
+    if (str_ends_with($appUrl, '/public')) {
+        $appUrl = substr($appUrl, 0, -strlen('/public'));
+    }
+    return $appUrl . '/' . ltrim($path, '/');
 }
 
 function asset(string $path): string
@@ -56,7 +72,6 @@ function asset(string $path): string
     $prefix = base_url_prefix();
     $clean = '/assets/' . ltrim($path, '/');
     if (str_ends_with($prefix, '/meet') && !str_ends_with($prefix, '/public')) {
-        // Root .htaccess rewrites /meet/assets/... -> /meet/public/assets/...
         return $prefix . $clean;
     }
     return ($prefix ?: '') . $clean;
@@ -98,21 +113,89 @@ function redirect_to(string $path): never
     exit;
 }
 
-function current_user(): array
+function csrf_token(): string
 {
-    $role = $_SESSION['demo_role'] ?? 'Organization Owner';
-    return [
-        'id' => 1,
-        'name' => $_SESSION['demo_name'] ?? 'Aarav Mehta',
-        'email' => $_SESSION['demo_email'] ?? 'aarav.mehta@acmelabs.io',
-        'role' => $role,
-        'title' => $role === 'Super Admin' ? 'Platform Administrator' : 'VP of Product',
-        'organization' => $_SESSION['demo_org'] ?? 'Acme Labs Inc.',
-        'avatar_initials' => 'AM',
-        'avatar_color' => '#5146E5',
-        'timezone' => 'Asia/Kolkata (UTC+05:30)',
-        'is_super_admin' => ($role === 'Super Admin'),
-    ];
+    return Csrf::token();
+}
+
+function csrf_field(): string
+{
+    return Csrf::field();
+}
+
+function flash(string $type, string $message): void
+{
+    $_SESSION['_flashes'][] = ['type' => $type, 'message' => $message];
+}
+
+function get_flashes(): array
+{
+    $flashes = $_SESSION['_flashes'] ?? [];
+    unset($_SESSION['_flashes']);
+    return $flashes;
+}
+
+function is_json_request(): bool
+{
+    $accept = $_SERVER['HTTP_ACCEPT'] ?? '';
+    $contentType = $_SERVER['CONTENT_TYPE'] ?? '';
+    $xhr = $_SERVER['HTTP_X_REQUESTED_WITH'] ?? '';
+    return str_contains($accept, 'application/json')
+        || str_contains($contentType, 'application/json')
+        || strtolower($xhr) === 'xmlhttprequest';
+}
+
+function json_input(): array
+{
+    $raw = file_get_contents('php://input');
+    if (!$raw) {
+        return $_POST;
+    }
+    $decoded = json_decode($raw, true);
+    return is_array($decoded) ? $decoded : $_POST;
+}
+
+function json_response(array $data, int $status = 200): never
+{
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($data, JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+function current_user(?bool $reset = false): ?array
+{
+    static $cached = null;
+    if ($reset) {
+        $cached = null;
+        return null;
+    }
+    if (empty($_SESSION['user_id'])) {
+        return null;
+    }
+    if ($cached !== null && (int) $cached['id'] === (int) $_SESSION['user_id']) {
+        return $cached;
+    }
+
+    $row = Database::fetch(
+        'SELECT u.*, o.name AS organization, o.org_code, o.plan_id, o.storage_used_mb, o.ai_tokens_used,
+                p.name AS plan_name, p.storage_limit_gb, p.ai_token_limit, p.participants_limit
+         FROM users u
+         JOIN organizations o ON o.id = u.organization_id
+         LEFT JOIN subscription_plans p ON p.id = o.plan_id
+         WHERE u.id = ? LIMIT 1',
+        [(int) $_SESSION['user_id']]
+    );
+
+    if (!$row) {
+        return null;
+    }
+
+    $row['avatar_initials'] = initials($row['name']);
+    $row['title'] = $row['job_title'] ?: $row['role'];
+    $row['is_super_admin'] = ($row['role'] === 'Super Admin');
+    $cached = $row;
+    return $cached;
 }
 
 function initials(string $name): string
@@ -121,4 +204,17 @@ function initials(string $name): string
     $first = strtoupper(substr($parts[0] ?? 'U', 0, 1));
     $last = count($parts) > 1 ? strtoupper(substr($parts[count($parts) - 1], 0, 1)) : '';
     return $first . $last;
+}
+
+function time_ago(string $datetime): string
+{
+    $ts = strtotime($datetime);
+    if (!$ts) {
+        return $datetime;
+    }
+    $diff = time() - $ts;
+    if ($diff < 60) return 'Just now';
+    if ($diff < 3600) return floor($diff / 60) . ' min ago';
+    if ($diff < 86400) return floor($diff / 3600) . ' hrs ago';
+    return date('M j, Y', $ts);
 }

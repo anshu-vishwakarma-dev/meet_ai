@@ -22,6 +22,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // Weekly cadence chart
     const canvas = document.getElementById('mmDashboardWeeklyChart');
     if (canvas && window.Chart) {
+        const meetingsData = JSON.parse(canvas.dataset.meetings || '[0,0,0,0,0,0,0]');
+        const summariesData = JSON.parse(canvas.dataset.summaries || '[0,0,0,0,0,0,0]');
         new Chart(canvas, {
             type: 'bar',
             data: {
@@ -29,14 +31,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 datasets: [
                     {
                         label: 'Meetings',
-                        data: [12, 19, 15, 22, 18, 5, 3],
+                        data: meetingsData,
                         backgroundColor: '#5146E5',
                         borderRadius: 6,
                         barPercentage: 0.55,
                     },
                     {
                         label: 'AI Summaries',
-                        data: [11, 18, 15, 21, 17, 5, 3],
+                        data: summariesData,
                         backgroundColor: '#8B5CF6',
                         borderRadius: 6,
                         barPercentage: 0.55,
