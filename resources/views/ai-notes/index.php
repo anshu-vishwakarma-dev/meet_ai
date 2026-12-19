@@ -30,6 +30,9 @@ $suggestedActions = json_decode((string) ($note['suggested_actions_json'] ?? '[]
         <?php endif; ?>
         <?php if ($note): ?>
             <button type="button" class="btn-mm-ai" onclick="AiNotesUI.generateSummary('<?= e($note['meeting_code']) ?>')"><i data-lucide="wand-2" style="width:15px;height:15px;"></i> Generate / Refresh AI</button>
+            <?php if (empty($note['is_empty'])): ?>
+                <button type="button" class="btn-mm-secondary" data-bs-toggle="modal" data-bs-target="#mmAiWaModal"><i data-lucide="message-circle" style="width:15px;height:15px;color:#16A34A;"></i> Send WhatsApp</button>
+            <?php endif; ?>
             <button type="button" class="btn-mm-secondary" onclick="AiNotesUI.copySummary()"><i data-lucide="copy" style="width:15px;height:15px;"></i> Copy</button>
             <button type="button" class="btn-mm-secondary" onclick="AiNotesUI.exportDocx()"><i data-lucide="file-down" style="width:15px;height:15px;"></i> DOCX</button>
             <button type="button" class="btn-mm-secondary" onclick="window.print()"><i data-lucide="printer" style="width:15px;height:15px;"></i> PDF</button>
@@ -174,4 +177,33 @@ $suggestedActions = json_decode((string) ($note['suggested_actions_json'] ?? '[]
         </div>
     </div>
 </div>
+
+<?php if (empty($note['is_empty'])): ?>
+<div class="modal fade" id="mmAiWaModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Send AI Summary on WhatsApp</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form onsubmit="event.preventDefault(); AiNotesUI.sendSummaryWhatsapp('<?= e($note['meeting_code']) ?>');">
+                <div class="modal-body d-grid gap-3">
+                    <div>
+                        <label class="mm-label">WhatsApp Number(s)</label>
+                        <input id="aiWaNumbers" type="text" class="mm-input" value="<?= e($selectedMeeting['whatsapp_numbers'] ?? (current_user()['phone'] ?? '')) ?>" placeholder="e.g., 8090910253, 9876543210">
+                    </div>
+                    <div>
+                        <label class="mm-label">Wapzapp Channel ID (Optional)</label>
+                        <input id="aiWaChannel" type="text" class="mm-input" value="<?= e($selectedMeeting['whatsapp_channel_id'] ?? '') ?>" placeholder="Leave blank for direct number only">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-mm-secondary" data-bs-dismiss="modal">Close</button>
+                    <button type="submit" class="btn-mm-primary">Send MoM on WhatsApp</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
 <?php endif; ?>

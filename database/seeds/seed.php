@@ -12,7 +12,7 @@ $reset = in_array('--reset', $argv ?? [], true);
 
 echo "Running MeetMind AI migration & clean setup...\n";
 
-foreach (['001_initial_schema.sql', '002_dynamic_features.sql', '003_whatsapp_notifications.sql'] as $file) {
+foreach (['001_initial_schema.sql', '002_dynamic_features.sql', '003_whatsapp_notifications.sql', '004_polls_recordings_attachments.sql'] as $file) {
     $sql = file_get_contents(base_path('database/migrations/' . $file));
     $serverConn = Database::serverConn();
     foreach (array_filter(array_map('trim', explode(';', $sql))) as $stmt) {

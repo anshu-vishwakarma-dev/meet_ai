@@ -198,6 +198,7 @@ body.mm-meeting-body {
 .mm-ctrl-btn:hover { background: #334155; }
 .mm-ctrl-btn.active-primary { background: #5146E5; border-color: #5146E5; }
 .mm-ctrl-btn.active-ai { background: #8B5CF6; border-color: #8B5CF6; }
+.mm-ctrl-btn.active-danger { background: #EF4444; border-color: #EF4444; }
 .mm-ctrl-btn.muted { background: #EF4444; border-color: #EF4444; }
 .mm-ctrl-btn.danger-pill {
     width: auto;

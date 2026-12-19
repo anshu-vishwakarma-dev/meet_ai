@@ -15,6 +15,7 @@ use App\Models\Task;
 use App\Models\Transcript;
 use App\Models\User;
 use App\Services\GeminiService;
+use App\Services\WhatsAppService;
 
 class IntelligenceController
 {
@@ -78,6 +79,7 @@ class IntelligenceController
             'breadcrumbs' => [['label' => 'AI Intelligence', 'url' => '/ai-notes'], ['label' => 'AI Meeting Notes']],
             'meetings' => $meetings,
             'note' => $selectedSummary,
+            'selectedMeeting' => $targetMeeting,
             'participants' => array_column($participants, 'name'),
             'transcript' => $transcript,
             'team' => User::allByOrg($orgId, 'name ASC'),
@@ -155,6 +157,37 @@ class IntelligenceController
         json_response(['ok' => true, 'message' => 'AI Summary generated and saved!']);
     }
 
+    public function sendSummaryWhatsapp(): void
+    {
+        AuthMiddleware::check();
+        Csrf::verifyOrFail();
+        $user = current_user();
+        $orgId = (int) $user['organization_id'];
+        $in = json_input();
+
+        $code = trim((string) ($in['meeting_code'] ?? ''));
+        $numbers = trim((string) ($in['numbers'] ?? ''));
+        $channelId = trim((string) ($in['channel_id'] ?? ''));
+
+        $meeting = Meeting::findByCode($code, $orgId);
+        if (!$meeting) {
+            json_response(['ok' => false, 'error' => 'Meeting not found'], 404);
+        }
+        $summary = AiSummary::forMeeting((int) $meeting['db_id'], $orgId);
+        if (!$summary) {
+            json_response(['ok' => false, 'error' => 'Generate AI Summary first before sending.'], 422);
+        }
+        if ($numbers === '' && $channelId === '') {
+            json_response(['ok' => false, 'error' => 'Enter a WhatsApp number or Channel ID'], 422);
+        }
+
+        $res = WhatsAppService::notifyMeetingSummary($meeting, $summary, $numbers, $channelId, $orgId);
+        if ($res['sent'] > 0) {
+            json_response(['ok' => true, 'message' => "AI Summary sent via WhatsApp ({$res['sent']} delivered)!"]);
+        }
+        json_response(['ok' => false, 'error' => implode('; ', $res['errors']) ?: 'WhatsApp delivery failed'], 422);
+    }
+
     public function approveAction(): void
     {
         AuthMiddleware::check();
@@ -214,6 +247,10 @@ class IntelligenceController
         }
 
         $entries = $selectedMeeting ? Transcript::forMeeting((int) $selectedMeeting['db_id'], $orgId) : [];
+        $recording = $selectedMeeting
+            ? Database::fetch('SELECT * FROM recordings WHERE meeting_id = ? AND organization_id = ? ORDER BY id DESC LIMIT 1', [(int) $selectedMeeting['db_id'], $orgId])
+            : null;
+        $hasRealRecording = $recording && !empty($recording['file_path']) && is_file(base_path($recording['file_path']));
 
         View::render('transcripts/index', [
             'pageTitle' => 'Transcripts',
@@ -221,6 +258,8 @@ class IntelligenceController
             'meetings' => $meetings,
             'selectedMeeting' => $selectedMeeting,
             'entries' => $entries,
+            'recording' => $recording,
+            'hasRealRecording' => $hasRealRecording,
         ]);
     }
 

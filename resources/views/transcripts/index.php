@@ -20,18 +20,29 @@
 <div class="mm-card p-3 mb-4">
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
         <div class="d-flex align-items-center gap-3">
-            <button type="button" id="trPlayBtn" class="btn-mm-primary rounded-circle p-2" style="width:38px;height:38px;" onclick="this.dataset.playing = this.dataset.playing === '1' ? '0' : '1'; MeetMind.toast(this.dataset.playing==='1'?'Playing recording audio':'Paused recording','primary')">
+            <button type="button" id="trPlayBtn" class="btn-mm-primary rounded-circle p-2" style="width:38px;height:38px;" onclick="toggleTranscriptPlayback(this)">
                 <i data-lucide="play" style="width:16px;height:16px;"></i>
             </button>
             <div>
-                <div class="fw-semibold" style="font-size:13.5px;"><?= e($selectedMeeting['title'] ?? 'No meeting selected') ?></div>
+                <div class="fw-semibold" style="font-size:13.5px;">
+                    <?= e($selectedMeeting['title'] ?? 'No meeting selected') ?>
+                    <?php if (!empty($hasRealRecording)): ?>
+                        <span class="mm-badge mm-badge-success ms-1">Recording Ready (<?= e($recording['file_size_mb']) ?> MB)</span>
+                    <?php endif; ?>
+                </div>
                 <div style="font-size:12px;color:var(--mm-text-secondary);">Position: <strong id="trCurrentPos">00:00:00</strong> · <?= count($entries) ?> transcript turns</div>
             </div>
         </div>
         <div class="flex-grow-1" style="max-width:420px;">
-            <input type="range" id="trScrubber" class="form-range" min="0" max="3000" value="0" oninput="updateTranscriptPosition(this.value)">
+            <?php $maxDuration = !empty($recording['duration_seconds']) ? max(60, (int) $recording['duration_seconds']) : 3000; ?>
+            <input type="range" id="trScrubber" class="form-range" min="0" max="<?= $maxDuration ?>" value="0" oninput="seekTranscriptRecording(this.value)">
         </div>
     </div>
+    <?php if (!empty($hasRealRecording) && $selectedMeeting): ?>
+        <div class="mt-3 pt-3 border-top" style="border-color:var(--mm-border) !important;">
+            <video id="trMediaPlayer" controls preload="metadata" class="w-100 rounded-3" style="max-height:280px;background:#0F172A;" src="<?= e(url('/recordings/stream?id=' . $selectedMeeting['id'])) ?>"></video>
+        </div>
+    <?php endif; ?>
 </div>
 
 <div class="mm-card">
@@ -85,9 +96,49 @@
 </div>
 
 <script>
+const trPlayer = document.getElementById('trMediaPlayer');
+if (trPlayer) {
+    trPlayer.addEventListener('loadedmetadata', () => {
+        if (isFinite(trPlayer.duration) && trPlayer.duration > 0) {
+            const sc = document.getElementById('trScrubber');
+            if (sc) sc.max = Math.floor(trPlayer.duration);
+        }
+    });
+    trPlayer.addEventListener('timeupdate', () => {
+        const sec = Math.floor(trPlayer.currentTime || 0);
+        const sc = document.getElementById('trScrubber');
+        if (sc) sc.value = sec;
+        updateTranscriptPosition(sec);
+    });
+}
+function toggleTranscriptPlayback(btn) {
+    if (trPlayer) {
+        if (trPlayer.paused) {
+            trPlayer.play().catch(() => {});
+            btn.dataset.playing = '1';
+        } else {
+            trPlayer.pause();
+            btn.dataset.playing = '0';
+        }
+        return;
+    }
+    btn.dataset.playing = btn.dataset.playing === '1' ? '0' : '1';
+    MeetMind.toast(btn.dataset.playing === '1' ? 'No recorded media file attached for this meeting yet.' : 'Paused', 'warning');
+}
+function seekTranscriptRecording(sec) {
+    updateTranscriptPosition(sec);
+    if (trPlayer) {
+        trPlayer.currentTime = Number(sec);
+    }
+}
 function jumpToTimestamp(sec, label) {
-    document.getElementById('trScrubber').value = sec;
+    const sc = document.getElementById('trScrubber');
+    if (sc) sc.value = sec;
     document.getElementById('trCurrentPos').textContent = label;
+    if (trPlayer) {
+        trPlayer.currentTime = Number(sec);
+        trPlayer.play().catch(() => {});
+    }
     MeetMind.toast(`Recording jumped to ${label}`, 'primary');
 }
 function updateTranscriptPosition(sec) {

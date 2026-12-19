@@ -12,6 +12,10 @@ window.RoomUI = (() => {
     let roomSeconds = 0;
     let speechRec = null;
     let captionsOn = false;
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let isRecording = false;
+    let recordStartSec = 0;
 
     const palette = ['#5146E5', '#8B5CF6', '#0EA5E9', '#16A34A', '#F59E0B', '#EC4899'];
 
@@ -295,6 +299,8 @@ window.RoomUI = (() => {
                             if (rp) { rp.hand = !!data.raised; renderGrid(); }
                         } else if (data.type === 'chat' && data.message && window.ChatUI) {
                             window.ChatUI.appendMessage(data.message);
+                        } else if (data.type === 'poll_updated') {
+                            refreshPolls();
                         } else if (data.type === 'room_ended' && data.redirect) {
                             location.href = data.redirect;
                         }
@@ -515,13 +521,200 @@ window.RoomUI = (() => {
         }
     }
 
+    async function uploadRecordedBlob(blob, durationSec) {
+        const roomEl = document.getElementById('mmLiveRoom');
+        const meetingCode = roomEl?.dataset.meetingId || '';
+        if (!meetingCode || !blob || blob.size === 0) return;
+
+        const fd = new FormData();
+        fd.append('meeting_code', meetingCode);
+        fd.append('duration_seconds', String(Math.max(1, durationSec)));
+        fd.append('recording', blob, `${meetingCode}.webm`);
+
+        try {
+            MeetMind.toast('Uploading recording to server...', 'primary');
+            const res = await fetch(`${window.MM_BASE || ''}/meeting-room/upload-recording`, {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-CSRF-Token': MeetMind.getCsrfToken(),
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body: fd,
+            });
+            const data = await res.json().catch(() => ({ ok: false }));
+            if (!res.ok || data.ok === false) {
+                throw new Error(data.error || 'Recording upload failed');
+            }
+            MeetMind.toast(`Recording saved (${data.size_mb} MB)!`, 'success');
+        } catch (err) {
+            MeetMind.toast(err.message || 'Recording upload failed', 'danger');
+        }
+    }
+
+    function stopAndUploadRecording() {
+        return new Promise((resolve) => {
+            if (!mediaRecorder || mediaRecorder.state === 'inactive') {
+                resolve();
+                return;
+            }
+            const dur = Math.max(1, roomSeconds - recordStartSec);
+            mediaRecorder.onstop = async () => {
+                const mimeType = mediaRecorder.mimeType || 'video/webm';
+                const blob = new Blob(recordedChunks, { type: mimeType });
+                recordedChunks = [];
+                isRecording = false;
+                document.getElementById('ctrlRecordBtn')?.classList.remove('active-danger');
+                document.getElementById('mmRecordingBadge')?.classList.add('d-none');
+                await uploadRecordedBlob(blob, dur);
+                resolve();
+            };
+            mediaRecorder.stop();
+        });
+    }
+
+    async function toggleRecording() {
+        if (isRecording) {
+            await stopAndUploadRecording();
+            return;
+        }
+        if (typeof MediaRecorder === 'undefined') {
+            MeetMind.toast('MediaRecorder is not supported in this browser.', 'warning');
+            return;
+        }
+
+        const tracks = [];
+        if (screenSharing && screenStream) {
+            screenStream.getVideoTracks().forEach(t => tracks.push(t));
+        } else if (lkRoom?.localParticipant) {
+            const camPub = lkRoom.localParticipant.getTrackPublication(window.LivekitClient.Track.Source.Camera);
+            if (camPub?.track?.mediaStreamTrack) tracks.push(camPub.track.mediaStreamTrack);
+        } else if (localStream) {
+            localStream.getVideoTracks().forEach(t => tracks.push(t));
+        }
+
+        if (lkRoom?.localParticipant) {
+            const micPub = lkRoom.localParticipant.getTrackPublication(window.LivekitClient.Track.Source.Microphone);
+            if (micPub?.track?.mediaStreamTrack) tracks.push(micPub.track.mediaStreamTrack);
+        } else if (localStream) {
+            localStream.getAudioTracks().forEach(t => tracks.push(t));
+        }
+
+        if (!tracks.length) {
+            MeetMind.toast('Turn on mic, camera, or screen share before recording.', 'warning');
+            return;
+        }
+
+        const stream = new MediaStream(tracks);
+        const hasVideo = tracks.some(t => t.kind === 'video');
+        const candidates = hasVideo
+            ? ['video/webm;codecs=vp8,opus', 'video/webm']
+            : ['audio/webm;codecs=opus', 'audio/webm'];
+        const chosenMime = candidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
+
+        recordedChunks = [];
+        mediaRecorder = chosenMime ? new MediaRecorder(stream, { mimeType: chosenMime }) : new MediaRecorder(stream);
+        mediaRecorder.ondataavailable = (ev) => {
+            if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
+        };
+        mediaRecorder.start(1000);
+        isRecording = true;
+        recordStartSec = roomSeconds;
+        document.getElementById('ctrlRecordBtn')?.classList.add('active-danger');
+        document.getElementById('mmRecordingBadge')?.classList.remove('d-none');
+        MeetMind.toast('Meeting recording started', 'success');
+    }
+
+    function escapeHtml(str) {
+        return String(str || '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    function renderPolls(polls) {
+        const list = document.getElementById('mmPollsList');
+        if (!list) return;
+        if (!polls || !polls.length) {
+            list.innerHTML = '<div class="text-secondary text-center py-3" style="font-size:12.5px;">No polls launched yet.</div>';
+            return;
+        }
+        list.innerHTML = polls.map(p => {
+            const total = p.total_votes || 0;
+            const optsHtml = (p.options || []).map((opt, idx) => {
+                const count = (p.counts && p.counts[idx]) ? p.counts[idx] : 0;
+                const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+                const chosen = p.my_vote === idx;
+                return `
+                    <button type="button" onclick="RoomUI.votePoll(${p.id}, ${idx})"
+                        class="w-100 text-start p-2 rounded-2 border-0 position-relative overflow-hidden mb-1"
+                        style="background:${chosen ? 'rgba(81,70,229,0.28)' : '#1E293B'};color:#F8FAFC;font-size:12.5px;">
+                        <div style="position:absolute;inset:0 auto 0 0;width:${pct}%;background:rgba(99,102,241,0.28);pointer-events:none;"></div>
+                        <div class="position-relative d-flex justify-content-between gap-2">
+                            <span>${chosen ? '✓ ' : ''}${escapeHtml(opt)}</span>
+                            <span style="color:#94A3B8;">${count} (${pct}%)</span>
+                        </div>
+                    </button>`;
+            }).join('');
+            return `
+                <div class="p-3 rounded-3" style="background:#0F172A;border:1px solid rgba(148,163,184,0.16);">
+                    <div class="fw-semibold text-white mb-1" style="font-size:13px;">${escapeHtml(p.question)}</div>
+                    <div class="text-secondary mb-2" style="font-size:11px;">By ${escapeHtml(p.created_by_name)} · ${total} vote${total === 1 ? '' : 's'}</div>
+                    ${optsHtml}
+                </div>`;
+        }).join('');
+    }
+
+    async function refreshPolls() {
+        const roomEl = document.getElementById('mmLiveRoom');
+        const meetingId = Number(roomEl?.dataset.meetingDbId || 0);
+        const endpoint = roomEl?.dataset.pollsEndpoint || `${window.MM_BASE || ''}/meeting-room/polls`;
+        if (!meetingId) return;
+        try {
+            const res = await MeetMind.api(`${endpoint}?meeting_id=${meetingId}`, {}, 'GET');
+            renderPolls(res.polls || []);
+        } catch { /* ignore */ }
+    }
+
+    async function createPoll(form) {
+        const roomEl = document.getElementById('mmLiveRoom');
+        const meetingId = Number(roomEl?.dataset.meetingDbId || 0);
+        const question = form.question?.value.trim() || '';
+        const options = [form.opt1?.value.trim(), form.opt2?.value.trim(), form.opt3?.value.trim()].filter(Boolean);
+        if (!question || options.length < 2) {
+            MeetMind.toast('Provide a question and at least 2 options.', 'warning');
+            return;
+        }
+        try {
+            const res = await MeetMind.api(`${window.MM_BASE || ''}/meeting-room/polls/create`, { meeting_id: meetingId, question, options });
+            form.reset();
+            renderPolls(res.polls || []);
+            publishData('poll_updated', {});
+            MeetMind.toast('Live poll launched!', 'success');
+        } catch (e) {
+            MeetMind.toast(e.message, 'danger');
+        }
+    }
+
+    async function votePoll(pollId, optionIndex) {
+        const roomEl = document.getElementById('mmLiveRoom');
+        const endpoint = roomEl?.dataset.pollVoteEndpoint || `${window.MM_BASE || ''}/meeting-room/polls/vote`;
+        try {
+            const res = await MeetMind.api(endpoint, { poll_id: pollId, option_index: optionIndex });
+            renderPolls(res.polls || []);
+            publishData('poll_updated', {});
+        } catch (e) {
+            MeetMind.toast(e.message, 'danger');
+        }
+    }
+
     function endMeeting(code) {
         MeetMind.confirmAction({
             title: 'End meeting for everyone?',
-            text: 'Marks meeting Completed and generates Gemini AI Summary in MySQL.',
+            text: 'Saves recording (if active), generates Gemini AI Summary, and delivers WhatsApp MoM.',
             confirmText: 'End Meeting',
         }, async () => {
             try {
+                if (isRecording) {
+                    await stopAndUploadRecording();
+                }
                 const res = await MeetMind.api(`${window.MM_BASE || ''}/meeting-room/end`, { meeting_code: code });
                 publishData('room_ended', { redirect: res.redirect });
                 await lkRoom?.disconnect();
@@ -564,6 +757,7 @@ window.RoomUI = (() => {
             seedInitialLocalParticipant();
             renderGrid();
             connectLiveKit();
+            refreshPolls();
             document.getElementById('mmParticipantSearch')?.addEventListener('input', (e) => renderParticipantsList(e.target.value));
             setInterval(() => {
                 roomSeconds++;
@@ -579,6 +773,7 @@ window.RoomUI = (() => {
     return {
         togglePanel, closePanels, toggleMic, toggleCam, toggleScreenShare,
         toggleHand, sendReaction, togglePin, toggleLiveCaptions, askAi, endMeeting,
+        toggleRecording, createPoll, votePoll, refreshPolls,
         publishData, nextPage, prevPage
     };
 })();

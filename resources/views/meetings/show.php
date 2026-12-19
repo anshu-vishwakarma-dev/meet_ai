@@ -68,13 +68,24 @@
     </div>
 
     <div class="col-lg-4">
-        <div class="mm-card p-4">
+        <div class="mm-card p-4 mb-4">
             <h5 class="mb-3" style="font-size:15.5px;">Resources & Intelligence</h5>
             <div class="d-grid gap-2">
                 <a href="<?= e(url('/ai-notes?id=' . $meeting['id'])) ?>" class="btn-mm-secondary justify-content-start"><i data-lucide="sparkles" style="width:15px;height:15px;"></i> View AI Summary</a>
                 <a href="<?= e(url('/transcripts?id=' . $meeting['id'])) ?>" class="btn-mm-secondary justify-content-start"><i data-lucide="file-text" style="width:15px;height:15px;"></i> Open Transcript</a>
                 <a href="<?= e(url('/tasks')) ?>" class="btn-mm-secondary justify-content-start"><i data-lucide="check-square" style="width:15px;height:15px;"></i> Related Action Items</a>
             </div>
+        </div>
+        <div class="mm-card p-4">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+                <h5 class="mb-0" style="font-size:15.5px;">Meeting Recording</h5>
+                <span class="mm-badge <?= !empty($hasRealRecording) ? 'mm-badge-success' : 'mm-badge-neutral' ?>"><?= !empty($hasRealRecording) ? e($recording['file_size_mb'] . ' MB') : 'None' ?></span>
+            </div>
+            <?php if (!empty($hasRealRecording)): ?>
+                <video controls preload="metadata" class="w-100 rounded-3 mt-2" style="background:#0F172A;max-height:220px;" src="<?= e(url('/recordings/stream?id=' . $meeting['id'])) ?>"></video>
+            <?php else: ?>
+                <p class="mb-0" style="font-size:12.5px;color:var(--mm-text-secondary);">Start recording inside the Live Meeting Room to save video/audio here.</p>
+            <?php endif; ?>
         </div>
     </div>
 </div>

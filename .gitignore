@@ -7,6 +7,7 @@
 storage/logs/*
 storage/recordings/*
 storage/transcripts/*
+storage/chat-uploads/*
 public/uploads/*
 
 # Dependencies & OS files

@@ -57,5 +57,22 @@ window.AiNotesUI = (() => {
         MeetMind.toast('Exported AI Summary as DOCX', 'success');
     }
 
-    return { toggleEditSummary, saveSummary, generateSummary, approveAction, copySummary, exportDocx };
+    async function sendSummaryWhatsapp(meetingCode) {
+        const numbers = document.getElementById('aiWaNumbers')?.value.trim() || '';
+        const channelId = document.getElementById('aiWaChannel')?.value.trim() || '';
+        try {
+            MeetMind.toast('Sending AI Summary via WhatsApp...', 'primary');
+            const res = await MeetMind.api(`${window.MM_BASE || ''}/ai-notes/send-whatsapp`, {
+                meeting_code: meetingCode,
+                numbers,
+                channel_id: channelId,
+            });
+            bootstrap.Modal.getInstance(document.getElementById('mmAiWaModal'))?.hide();
+            MeetMind.toast(res.message, 'success');
+        } catch (e) {
+            MeetMind.toast(e.message, 'danger');
+        }
+    }
+
+    return { toggleEditSummary, saveSummary, generateSummary, approveAction, copySummary, exportDocx, sendSummaryWhatsapp };
 })();

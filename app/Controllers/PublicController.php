@@ -12,6 +12,7 @@ use App\Models\SubscriptionPlan;
 use App\Models\SystemLog;
 use App\Models\Transcript;
 use App\Services\LiveKitService;
+use App\Services\RoomCollabService;
 use App\Services\WhatsAppService;
 
 class PublicController
@@ -222,10 +223,8 @@ class PublicController
         }
 
         $transcript = Transcript::forMeeting((int) $meeting['db_id'], (int) $meeting['organization_id']);
-        $chatMessages = Database::fetchAll(
-            'SELECT * FROM meeting_chat_messages WHERE meeting_id = ? ORDER BY id ASC',
-            [(int) $meeting['db_id']]
-        );
+        $chatMessages = RoomCollabService::chatHistory((int) $meeting['db_id']);
+        $polls = RoomCollabService::listPolls((int) $meeting['db_id'], $identity);
 
         $lkCfg = (require base_path('config/services.php'))['livekit'];
         $lkToken = LiveKitService::createToken(
@@ -240,11 +239,16 @@ class PublicController
             'meeting' => $meeting,
             'transcript' => $transcript,
             'chatMessages' => $chatMessages,
+            'polls' => $polls,
             'livekitUrl' => $lkCfg['url'],
             'livekitToken' => $lkToken,
             'guestMode' => ($user === null),
             'displayName' => $displayName,
             'chatEndpoint' => url($user ? '/meeting-room/chat' : '/room/chat'),
+            'chatUploadEndpoint' => url($user ? '/meeting-room/upload-chat-file' : '/room/upload-chat-file'),
+            'attachBaseUrl' => url($user ? '/meeting-room/attachment?id=' : '/room/attachment?id='),
+            'pollsEndpoint' => url($user ? '/meeting-room/polls' : '/room/polls'),
+            'pollVoteEndpoint' => url($user ? '/meeting-room/polls/vote' : '/room/polls/vote'),
             'leaveUrl' => url($user ? '/dashboard' : '/room/ended?id=' . $meeting['id']),
         ], 'layouts/meeting');
     }
@@ -284,6 +288,63 @@ class PublicController
                 'time' => date('H:i'),
             ],
         ]);
+    }
+
+    public function guestUploadChatFile(): void
+    {
+        Csrf::verifyOrFail();
+        $meetingId = (int) ($_POST['meeting_id'] ?? 0);
+        $senderName = trim((string) ($_POST['sender_name'] ?? 'Guest')) ?: 'Guest';
+        $exists = Database::fetch('SELECT id FROM meetings WHERE id = ? LIMIT 1', [$meetingId]);
+        if (!$exists) {
+            json_response(['ok' => false, 'error' => 'Meeting not found'], 404);
+        }
+
+        try {
+            $msg = RoomCollabService::saveChatAttachment(
+                $meetingId,
+                null,
+                $senderName,
+                initials($senderName),
+                '#8B5CF6',
+                $_FILES['file'] ?? []
+            );
+            json_response(['ok' => true, 'message' => $msg]);
+        } catch (\Throwable $e) {
+            json_response(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+    }
+
+    public function guestAttachment(): void
+    {
+        $id = (int) ($_GET['id'] ?? 0);
+        RoomCollabService::streamAttachment($id, null);
+    }
+
+    private function guestVoterKey(): string
+    {
+        $user = current_user();
+        return $user ? ('user-' . $user['id']) : ('guest-' . substr(session_id() ?: 'anon', 0, 12));
+    }
+
+    public function guestPolls(): void
+    {
+        $meetingId = (int) ($_GET['meeting_id'] ?? 0);
+        json_response(['ok' => true, 'polls' => RoomCollabService::listPolls($meetingId, $this->guestVoterKey())]);
+    }
+
+    public function guestVotePoll(): void
+    {
+        Csrf::verifyOrFail();
+        $in = json_input();
+        $pollId = (int) ($in['poll_id'] ?? 0);
+        $optIdx = (int) ($in['option_index'] ?? -1);
+        try {
+            $polls = RoomCollabService::vote($pollId, $this->guestVoterKey(), $optIdx);
+            json_response(['ok' => true, 'polls' => $polls]);
+        } catch (\Throwable $e) {
+            json_response(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
     }
 
     public function guestLeave(): void

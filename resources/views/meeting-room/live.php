@@ -4,8 +4,12 @@ $activeUserName = $displayName ?? ($user['name'] ?? 'Guest');
 $activeColor = $user['avatar_color'] ?? '#5146E5';
 $isGuest = !empty($guestMode) || ($user === null);
 $chatUrl = $chatEndpoint ?? url('/meeting-room/chat');
+$chatUploadUrl = $chatUploadEndpoint ?? url('/meeting-room/upload-chat-file');
+$attachBase = $attachBaseUrl ?? url('/meeting-room/attachment?id=');
+$pollsUrl = $pollsEndpoint ?? url('/meeting-room/polls');
+$pollVoteUrl = $pollVoteEndpoint ?? url('/meeting-room/polls/vote');
 $exitUrl = $leaveUrl ?? url($isGuest ? '/room/ended?id=' . $meeting['id'] : '/dashboard');
-$pageScripts = ['js/meeting-room.js?v=2', 'js/chat.js'];
+$pageScripts = ['js/meeting-room.js?v=3', 'js/chat.js?v=2'];
 
 $roomParticipants = [
     [
@@ -27,6 +31,11 @@ $roomParticipants = [
      data-meeting-id="<?= e($meeting['id']) ?>"
      data-user-name="<?= e($activeUserName) ?>"
      data-chat-endpoint="<?= e($chatUrl) ?>"
+     data-chat-upload-endpoint="<?= e($chatUploadUrl) ?>"
+     data-attach-base-url="<?= e($attachBase) ?>"
+     data-polls-endpoint="<?= e($pollsUrl) ?>"
+     data-poll-vote-endpoint="<?= e($pollVoteUrl) ?>"
+     data-is-guest="<?= $isGuest ? '1' : '0' ?>"
      data-livekit-url="<?= e($livekitUrl) ?>"
      data-livekit-token="<?= e($livekitToken) ?>"
      data-participants='<?= e(json_encode($roomParticipants)) ?>'>
@@ -49,7 +58,7 @@ $roomParticipants = [
         </div>
 
         <div class="d-flex align-items-center gap-2">
-            <span id="mmRecordingBadge" class="mm-badge mm-badge-danger" style="cursor:pointer;" title="Recording Active">
+            <span id="mmRecordingBadge" class="mm-badge mm-badge-danger d-none" style="cursor:pointer;" onclick="RoomUI.toggleRecording()" title="Recording Active — Click to stop">
                 <span class="rounded-circle bg-danger d-inline-block" style="width:7px;height:7px;"></span> REC
             </span>
             <span class="mm-badge mm-badge-ai d-none d-sm-inline-flex"><i data-lucide="sparkles" style="width:12px;height:12px;"></i> AI Notes On</span>
@@ -116,7 +125,11 @@ $roomParticipants = [
                             <div class="p-2 rounded-3 mt-1" style="background:#1E293B;font-size:13px;">
                                 <?= e($cm['message_text']) ?>
                                 <?php if (!empty($cm['attachment_name'])): ?>
-                                    <div class="mt-1 text-info">📎 <?= e($cm['attachment_name']) ?></div>
+                                    <?php if (!empty($cm['attachment_id'])): ?>
+                                        <div class="mt-1"><a href="<?= e($attachBase . (int) $cm['attachment_id']) ?>" target="_blank" class="text-info text-decoration-underline">📎 <?= e($cm['attachment_name']) ?></a></div>
+                                    <?php else: ?>
+                                        <div class="mt-1 text-info">📎 <?= e($cm['attachment_name']) ?></div>
+                                    <?php endif; ?>
                                 <?php endif; ?>
                             </div>
                         </div>
@@ -183,6 +196,29 @@ $roomParticipants = [
             </form>
         </aside>
 
+        <!-- Live Polls Panel -->
+        <aside id="panel-polls" class="mm-room-panel d-none">
+            <div class="mm-room-panel-header">
+                <div class="fw-semibold text-white d-flex align-items-center gap-2">
+                    <i data-lucide="bar-chart-2" style="width:16px;height:16px;color:#38BDF8;"></i> Live Meeting Polls
+                </div>
+                <button type="button" class="btn btn-sm text-secondary" onclick="RoomUI.closePanels()"><i data-lucide="x" style="width:16px;height:16px;"></i></button>
+            </div>
+            <div class="mm-room-panel-body d-grid gap-3 align-content-start">
+                <?php if (!$isGuest): ?>
+                <form onsubmit="event.preventDefault(); RoomUI.createPoll(this);" class="p-3 rounded-3 d-grid gap-2" style="background:#0F172A;border:1px solid rgba(148,163,184,0.16);">
+                    <div class="fw-semibold text-white" style="font-size:12.5px;">Create Quick Poll</div>
+                    <input type="text" name="question" class="mm-dark-input" placeholder="Ask a question..." required>
+                    <input type="text" name="opt1" class="mm-dark-input" placeholder="Option 1" required>
+                    <input type="text" name="opt2" class="mm-dark-input" placeholder="Option 2" required>
+                    <input type="text" name="opt3" class="mm-dark-input" placeholder="Option 3 (optional)">
+                    <button type="submit" class="btn-mm-primary btn-sm">Launch Poll</button>
+                </form>
+                <?php endif; ?>
+                <div id="mmPollsList" class="d-grid gap-3"></div>
+            </div>
+        </aside>
+
         <!-- Meeting Details Panel -->
         <aside id="panel-details" class="mm-room-panel d-none">
             <div class="mm-room-panel-header">
@@ -230,6 +266,10 @@ $roomParticipants = [
 
             <button type="button" class="mm-ctrl-btn" title="Participants" onclick="RoomUI.togglePanel('participants')"><i data-lucide="users" style="width:19px;height:19px;"></i></button>
             <button type="button" class="mm-ctrl-btn" title="Meeting Chat" onclick="RoomUI.togglePanel('chat')"><i data-lucide="message-square" style="width:19px;height:19px;"></i></button>
+            <button type="button" class="mm-ctrl-btn" title="Live Polls" onclick="RoomUI.togglePanel('polls')"><i data-lucide="bar-chart-2" style="width:19px;height:19px;"></i></button>
+            <?php if (!$isGuest): ?>
+                <button type="button" id="ctrlRecordBtn" class="mm-ctrl-btn" title="Record Meeting" onclick="RoomUI.toggleRecording()"><i data-lucide="disc" style="width:19px;height:19px;"></i></button>
+            <?php endif; ?>
             <button type="button" class="mm-ctrl-btn active-ai" title="AI Assistant" onclick="RoomUI.togglePanel('ai')"><i data-lucide="sparkles" style="width:19px;height:19px;"></i></button>
         </div>
 

@@ -160,6 +160,12 @@ class MeetingController
             flash('warning', 'No meetings found yet. Schedule one now!');
             redirect_to('/meetings/create');
         }
+        $rec = Database::fetch(
+            'SELECT * FROM recordings WHERE meeting_id = ? AND organization_id = ? ORDER BY id DESC LIMIT 1',
+            [(int) $meeting['db_id'], (int) $user['organization_id']]
+        );
+        $hasRealRec = $rec && !empty($rec['file_path']) && is_file(base_path($rec['file_path']));
+
         View::render('meetings/show', [
             'pageTitle' => $meeting['title'],
             'breadcrumbs' => [
@@ -168,6 +174,8 @@ class MeetingController
                 ['label' => $meeting['id']],
             ],
             'meeting' => $meeting,
+            'recording' => $rec,
+            'hasRealRecording' => $hasRealRec,
         ]);
     }
 

@@ -100,7 +100,7 @@ window.MeetMind = (() => {
                 e.preventDefault();
                 const q = input.value.trim();
                 if (!q) return;
-                toast(`Searching workspace for "${q}"...`, 'primary');
+                window.location.href = `${window.MM_BASE || ''}/library?q=${encodeURIComponent(q)}`;
             }
         });
     }

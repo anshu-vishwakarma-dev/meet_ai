@@ -193,6 +193,97 @@ class WhatsAppService
         ];
     }
 
+    public static function formatSummaryMessage(array $meeting, array $summary): string
+    {
+        $rawDate = (string) ($meeting['date'] ?? $meeting['meeting_date'] ?? date('Y-m-d'));
+        $dateFormatted = date('d M Y', strtotime($rawDate) ?: time());
+        $code = (string) ($meeting['id'] ?? $meeting['meeting_code'] ?? '');
+        $notesLink = full_url('/ai-notes?id=' . $code);
+
+        $decisions = is_string($summary['decisions_json'] ?? null)
+            ? (json_decode($summary['decisions_json'], true) ?: [])
+            : ($summary['decisions'] ?? []);
+        $actions = is_string($summary['suggested_actions_json'] ?? null)
+            ? (json_decode($summary['suggested_actions_json'], true) ?: [])
+            : ($summary['suggested_actions'] ?? []);
+
+        $lines = [
+            '📝 *MeetMind AI — Minutes of Meeting (MoM)*',
+            '',
+            '*Meeting:* ' . ($meeting['title'] ?? 'Meeting') . ($code ? " ({$code})" : ''),
+            '*Date:* ' . $dateFormatted . ' · *Host:* ' . ($meeting['host'] ?? $meeting['host_name'] ?? 'Host'),
+            '',
+            '*Executive Summary:*',
+            trim((string) ($summary['executive_summary'] ?? '')),
+        ];
+
+        if (!empty($decisions)) {
+            $lines[] = '';
+            $lines[] = '*Key Decisions:*';
+            foreach (array_slice($decisions, 0, 5) as $d) {
+                $lines[] = '• ' . trim((string) $d);
+            }
+        }
+
+        if (!empty($actions)) {
+            $lines[] = '';
+            $lines[] = '*Action Items:*';
+            foreach (array_slice($actions, 0, 5) as $a) {
+                $title = trim((string) ($a['title'] ?? 'Task'));
+                $owner = trim((string) ($a['assignee'] ?? 'Team'));
+                $prio = trim((string) ($a['priority'] ?? 'Medium'));
+                $lines[] = "• {$title} _(Owner: {$owner} · {$prio})_";
+            }
+        }
+
+        $lines[] = '';
+        $lines[] = '📄 *Full Notes & Transcript:*';
+        $lines[] = $notesLink;
+        $lines[] = '';
+        $lines[] = '_MeetMind AI · Automated Meeting Intelligence_';
+
+        return implode("\n", $lines);
+    }
+
+    public static function notifyMeetingSummary(array $meeting, array $summary, string $rawNumbers = '', ?string $channelId = null, ?int $orgId = null): array
+    {
+        $numbers = self::parseNumbers($rawNumbers);
+        $cfg = self::getConfig();
+        $chId = trim((string) ($channelId ?: $cfg['channel_id']));
+        $msg = self::formatSummaryMessage($meeting, $summary);
+
+        $sentCount = 0;
+        $failedCount = 0;
+        $errors = [];
+        $meetingDbId = isset($meeting['db_id']) ? (int) $meeting['db_id'] : (isset($meeting['id']) && is_numeric($meeting['id']) ? (int) $meeting['id'] : null);
+
+        foreach ($numbers as $num) {
+            $res = self::sendDirect($num, $msg, $orgId, $meetingDbId);
+            if ($res['ok']) {
+                $sentCount++;
+            } else {
+                $failedCount++;
+                $errors[] = "{$num}: " . ($res['error'] ?? 'Failed');
+            }
+        }
+
+        if ($chId !== '') {
+            $chRes = self::sendChannel($chId, $msg, $orgId, $meetingDbId);
+            if ($chRes['ok']) {
+                $sentCount++;
+            } else {
+                $failedCount++;
+                $errors[] = "Channel {$chId}: " . ($chRes['error'] ?? 'Failed');
+            }
+        }
+
+        return [
+            'sent' => $sentCount,
+            'failed' => $failedCount,
+            'errors' => $errors,
+        ];
+    }
+
     private static function dispatchRequest(string $endpoint, array $payload, string $recipient, string $type, string $message, ?int $orgId, ?int $meetingId, string $apiKey = ''): array
     {
         $headers = ['Content-Type: application/json'];

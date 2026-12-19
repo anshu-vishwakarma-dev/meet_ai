@@ -30,7 +30,7 @@
 <div class="mm-card">
     <div class="p-3 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2" style="border-color:var(--mm-border) !important;">
         <div class="d-flex flex-wrap gap-2">
-            <input type="search" id="libSearch" class="mm-input" style="max-width:260px;" placeholder="Filter by title or host...">
+            <input type="search" id="libSearch" class="mm-input" style="max-width:260px;" value="<?= e((string) ($_GET['q'] ?? '')) ?>" placeholder="Filter by title or host...">
             <select id="libDeptFilter" class="mm-select" style="max-width:170px;">
                 <option value="">All Departments</option>
                 <option>Growth</option>

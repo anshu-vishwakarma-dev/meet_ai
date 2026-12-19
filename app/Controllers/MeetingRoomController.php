@@ -14,6 +14,8 @@ use App\Models\SystemLog;
 use App\Models\Transcript;
 use App\Services\GeminiService;
 use App\Services\LiveKitService;
+use App\Services\RoomCollabService;
+use App\Services\WhatsAppService;
 
 class MeetingRoomController
 {
@@ -63,10 +65,8 @@ class MeetingRoomController
         }
 
         $transcript = Transcript::forMeeting((int) $meeting['db_id'], $orgId);
-        $chatMessages = Database::fetchAll(
-            'SELECT * FROM meeting_chat_messages WHERE meeting_id = ? ORDER BY id ASC',
-            [(int) $meeting['db_id']]
-        );
+        $chatMessages = RoomCollabService::chatHistory((int) $meeting['db_id']);
+        $polls = RoomCollabService::listPolls((int) $meeting['db_id'], 'user-' . $user['id']);
 
         $lkCfg = (require base_path('config/services.php'))['livekit'];
         $lkToken = LiveKitService::createToken(
@@ -81,6 +81,7 @@ class MeetingRoomController
             'meeting' => $meeting,
             'transcript' => $transcript,
             'chatMessages' => $chatMessages,
+            'polls' => $polls,
             'livekitUrl' => $lkCfg['url'],
             'livekitToken' => $lkToken,
         ], 'layouts/meeting');
@@ -186,6 +187,214 @@ class MeetingRoomController
         json_response(['ok' => true, 'answer' => $answer]);
     }
 
+    public function uploadRecording(): void
+    {
+        AuthMiddleware::check();
+        Csrf::verifyOrFail();
+        $user = current_user();
+        $orgId = (int) $user['organization_id'];
+        $code = trim((string) ($_POST['meeting_code'] ?? ''));
+        $durationSec = max(1, (int) ($_POST['duration_seconds'] ?? 0));
+        $meeting = $this->resolveMeeting($code, $orgId);
+
+        $file = $_FILES['recording'] ?? null;
+        if (!$file || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || empty($file['tmp_name'])) {
+            json_response(['ok' => false, 'error' => 'Recording file missing or upload failed.'], 422);
+        }
+        $size = (int) ($file['size'] ?? 0);
+        if ($size <= 0 || $size > 100 * 1024 * 1024) {
+            json_response(['ok' => false, 'error' => 'Recording exceeds 100 MB limit.'], 422);
+        }
+
+        $ext = strtolower(pathinfo((string) ($file['name'] ?? 'recording.webm'), PATHINFO_EXTENSION));
+        if (!in_array($ext, ['webm', 'mp4', 'ogg', 'wav'], true)) {
+            $ext = 'webm';
+        }
+
+        $dir = base_path('storage/recordings');
+        if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+            json_response(['ok' => false, 'error' => 'Could not create recordings directory.'], 500);
+        }
+
+        $filename = $meeting['id'] . '_' . date('Ymd_His') . '.' . $ext;
+        $relPath = 'storage/recordings/' . $filename;
+        if (!move_uploaded_file($file['tmp_name'], base_path($relPath))) {
+            json_response(['ok' => false, 'error' => 'Failed to store recording on server.'], 500);
+        }
+
+        $sizeMb = round($size / (1024 * 1024), 2);
+        $recExists = Database::fetch('SELECT id FROM recordings WHERE meeting_id = ? LIMIT 1', [(int) $meeting['db_id']]);
+        if ($recExists) {
+            Database::execute(
+                'UPDATE recordings SET file_path = ?, file_size_mb = ?, duration_seconds = ?, status = ? WHERE id = ?',
+                [$relPath, $sizeMb, $durationSec, 'Ready', (int) $recExists['id']]
+            );
+        } else {
+            Database::insert(
+                'INSERT INTO recordings (organization_id, meeting_id, file_path, file_size_mb, duration_seconds, status) VALUES (?,?,?,?,?,?)',
+                [$orgId, (int) $meeting['db_id'], $relPath, $sizeMb, $durationSec, 'Ready']
+            );
+        }
+
+        Database::execute('UPDATE organizations SET storage_used_mb = storage_used_mb + ? WHERE id = ?', [$sizeMb, $orgId]);
+        SystemLog::record($orgId, 'Recording Saved', $user['name'], "Saved recording {$filename} ({$sizeMb} MB)", 'Success');
+
+        json_response(['ok' => true, 'file_path' => $relPath, 'size_mb' => $sizeMb]);
+    }
+
+    public function streamRecording(): void
+    {
+        AuthMiddleware::check();
+        $user = current_user();
+        $orgId = (int) $user['organization_id'];
+        $code = trim((string) ($_GET['id'] ?? ''));
+
+        $rec = Database::fetch(
+            'SELECT r.* FROM recordings r JOIN meetings m ON m.id = r.meeting_id WHERE m.meeting_code = ? AND m.organization_id = ? ORDER BY r.id DESC LIMIT 1',
+            [$code, $orgId]
+        );
+        if (!$rec) {
+            http_response_code(404);
+            exit('Recording not found.');
+        }
+
+        $fullPath = base_path($rec['file_path']);
+        if (!is_file($fullPath)) {
+            http_response_code(404);
+            exit('Recording file not found on server.');
+        }
+
+        $ext = strtolower(pathinfo($fullPath, PATHINFO_EXTENSION));
+        $mime = match ($ext) {
+            'mp4' => 'video/mp4',
+            'ogg' => 'audio/ogg',
+            'wav' => 'audio/wav',
+            default => 'video/webm',
+        };
+
+        $size = filesize($fullPath);
+        $start = 0;
+        $end = $size - 1;
+
+        header('Content-Type: ' . $mime);
+        header('Accept-Ranges: bytes');
+
+        if (!empty($_SERVER['HTTP_RANGE']) && preg_match('/bytes=(\d*)-(\d*)/', $_SERVER['HTTP_RANGE'], $matches)) {
+            $reqStart = $matches[1] !== '' ? (int) $matches[1] : 0;
+            $reqEnd = $matches[2] !== '' ? (int) $matches[2] : $end;
+            if ($reqStart <= $reqEnd && $reqEnd < $size) {
+                $start = $reqStart;
+                $end = $reqEnd;
+                http_response_code(206);
+                header("Content-Range: bytes {$start}-{$end}/{$size}");
+            }
+        }
+
+        $length = ($end - $start) + 1;
+        header('Content-Length: ' . $length);
+
+        $fp = fopen($fullPath, 'rb');
+        if ($fp) {
+            fseek($fp, $start);
+            $remaining = $length;
+            while ($remaining > 0 && !feof($fp)) {
+                $chunk = fread($fp, min(8192, $remaining));
+                if ($chunk === false) {
+                    break;
+                }
+                echo $chunk;
+                $remaining -= strlen($chunk);
+            }
+            fclose($fp);
+        }
+        exit;
+    }
+
+    public function uploadChatFile(): void
+    {
+        AuthMiddleware::check();
+        Csrf::verifyOrFail();
+        $user = current_user();
+        $meetingId = (int) ($_POST['meeting_id'] ?? 0);
+        if ($meetingId <= 0) {
+            json_response(['ok' => false, 'error' => 'Invalid meeting'], 422);
+        }
+
+        try {
+            $msg = RoomCollabService::saveChatAttachment(
+                $meetingId,
+                (int) $user['id'],
+                $user['name'],
+                $user['avatar_initials'],
+                $user['avatar_color'] ?: '#5146E5',
+                $_FILES['file'] ?? []
+            );
+            json_response(['ok' => true, 'message' => $msg]);
+        } catch (\Throwable $e) {
+            json_response(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+    }
+
+    public function downloadAttachment(): void
+    {
+        AuthMiddleware::check();
+        $user = current_user();
+        $id = (int) ($_GET['id'] ?? 0);
+        RoomCollabService::streamAttachment($id, (int) $user['organization_id']);
+    }
+
+    public function getPolls(): void
+    {
+        AuthMiddleware::check();
+        $user = current_user();
+        $meetingId = (int) ($_GET['meeting_id'] ?? 0);
+        $polls = RoomCollabService::listPolls($meetingId, 'user-' . $user['id']);
+        json_response(['ok' => true, 'polls' => $polls]);
+    }
+
+    public function createPoll(): void
+    {
+        AuthMiddleware::check();
+        Csrf::verifyOrFail();
+        $user = current_user();
+        $orgId = (int) $user['organization_id'];
+        $in = json_input();
+
+        $meetingId = (int) ($in['meeting_id'] ?? 0);
+        $question = trim((string) ($in['question'] ?? ''));
+        $rawOpts = is_array($in['options'] ?? null) ? $in['options'] : [];
+        $options = array_values(array_filter(array_map(fn($o) => trim((string) $o), $rawOpts), fn($o) => $o !== ''));
+
+        if ($meetingId <= 0 || $question === '' || count($options) < 2) {
+            json_response(['ok' => false, 'error' => 'Enter a poll question and at least 2 options.'], 422);
+        }
+
+        Database::insert(
+            'INSERT INTO meeting_polls (organization_id, meeting_id, created_by_name, question, options_json) VALUES (?,?,?,?,?)',
+            [$orgId, $meetingId, $user['name'], $question, json_encode(array_slice($options, 0, 5))]
+        );
+
+        $polls = RoomCollabService::listPolls($meetingId, 'user-' . $user['id']);
+        json_response(['ok' => true, 'polls' => $polls]);
+    }
+
+    public function votePoll(): void
+    {
+        AuthMiddleware::check();
+        Csrf::verifyOrFail();
+        $user = current_user();
+        $in = json_input();
+        $pollId = (int) ($in['poll_id'] ?? 0);
+        $optIdx = (int) ($in['option_index'] ?? -1);
+
+        try {
+            $polls = RoomCollabService::vote($pollId, 'user-' . $user['id'], $optIdx);
+            json_response(['ok' => true, 'polls' => $polls]);
+        } catch (\Throwable $e) {
+            json_response(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+    }
+
     public function endMeeting(): void
     {
         AuthMiddleware::check();
@@ -198,16 +407,8 @@ class MeetingRoomController
 
         Meeting::updateStatusByCode($meeting['id'], $orgId, 'Completed');
 
-        // Ensure recording & AI summary exist in MySQL on completion
-        $recExists = Database::fetch('SELECT id FROM recordings WHERE meeting_id = ? LIMIT 1', [(int) $meeting['db_id']]);
-        if (!$recExists && $meeting['recording_enabled']) {
-            Database::insert(
-                'INSERT INTO recordings (organization_id, meeting_id, file_path, file_size_mb, duration_seconds, status) VALUES (?,?,?,?,?,?)',
-                [$orgId, (int) $meeting['db_id'], 'storage/recordings/' . $meeting['id'] . '.mp4', 124.5, ((int) $meeting['duration_minutes']) * 60, 'Ready']
-            );
-        }
-
-        if ($meeting['ai_notes_enabled'] && !AiSummary::forMeeting((int) $meeting['db_id'], $orgId)) {
+        $summaryRow = AiSummary::forMeeting((int) $meeting['db_id'], $orgId);
+        if ($meeting['ai_notes_enabled'] && !$summaryRow) {
             $transcriptRows = Transcript::forMeeting((int) $meeting['db_id'], $orgId);
             $ai = GeminiService::summarizeMeeting($meeting, $transcriptRows);
             Database::insert(
@@ -226,6 +427,19 @@ class MeetingRoomController
                 ]
             );
             Database::execute('UPDATE meetings SET ai_summary_status = "Ready" WHERE id = ?', [(int) $meeting['db_id']]);
+            $summaryRow = AiSummary::forMeeting((int) $meeting['db_id'], $orgId);
+        }
+
+        // Auto-deliver AI Minutes of Meeting over WhatsApp when enabled and recipients exist
+        if ($summaryRow && WhatsAppService::getConfig()['enabled']) {
+            $waNumbers = trim((string) ($meeting['whatsapp_numbers'] ?? ''));
+            if ($waNumbers === '' && !empty($user['phone'])) {
+                $waNumbers = (string) $user['phone'];
+            }
+            $waChannel = trim((string) ($meeting['whatsapp_channel_id'] ?? ''));
+            if ($waNumbers !== '' || $waChannel !== '') {
+                WhatsAppService::notifyMeetingSummary($meeting, $summaryRow, $waNumbers, $waChannel, $orgId);
+            }
         }
 
         Database::insert(

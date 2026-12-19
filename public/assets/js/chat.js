@@ -3,10 +3,17 @@ window.ChatUI = (() => {
         const box = document.getElementById('mmChatMessages');
         if (!box) return;
         document.getElementById('mmChatEmptyHint')?.remove();
+        const room = document.getElementById('mmLiveRoom');
+        const attachBase = room?.dataset.attachBaseUrl || `${window.MM_BASE || ''}/meeting-room/attachment?id=`;
         const div = document.createElement('div');
         div.className = 'd-flex gap-2';
         const safeText = (msg.message_text || '').replace(/</g, '&lt;');
-        const attach = msg.attachment_name ? `<div class="mt-1 text-info">📎 ${msg.attachment_name.replace(/</g, '&lt;')}</div>` : '';
+        const safeAttach = (msg.attachment_name || '').replace(/</g, '&lt;');
+        const attach = msg.attachment_name
+            ? (msg.attachment_id
+                ? `<div class="mt-1"><a href="${attachBase}${msg.attachment_id}" target="_blank" class="text-info text-decoration-underline">📎 ${safeAttach}</a></div>`
+                : `<div class="mt-1 text-info">📎 ${safeAttach}</div>`)
+            : '';
         div.innerHTML = `
             <span class="mm-avatar mm-avatar-sm" style="background:${msg.sender_color};">${msg.sender_initials}</span>
             <div>
@@ -63,13 +70,41 @@ window.ChatUI = (() => {
 
         fileInput?.addEventListener('change', async (e) => {
             const file = e.target.files?.[0];
-            if (file) {
-                try {
-                    await sendToServer('Shared an attachment', file.name);
-                    fileInput.value = '';
-                } catch (err) {
-                    MeetMind.toast(err.message, 'danger');
+            if (!file) return;
+            const room = document.getElementById('mmLiveRoom');
+            const meetingId = Number(room?.dataset.meetingDbId || 0);
+            const uploadEndpoint = room?.dataset.chatUploadEndpoint || `${window.MM_BASE || ''}/meeting-room/upload-chat-file`;
+            const senderName = room?.dataset.userName || 'Guest';
+            if (!meetingId) return;
+
+            const fd = new FormData();
+            fd.append('meeting_id', String(meetingId));
+            fd.append('sender_name', senderName);
+            fd.append('file', file);
+
+            try {
+                MeetMind.toast('Uploading attachment...', 'primary');
+                const res = await fetch(uploadEndpoint, {
+                    method: 'POST',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-CSRF-Token': MeetMind.getCsrfToken(),
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                    body: fd,
+                });
+                const data = await res.json().catch(() => ({ ok: false, error: 'Upload failed' }));
+                if (!res.ok || data.ok === false) {
+                    throw new Error(data.error || 'Upload failed');
                 }
+                if (data.message) {
+                    appendMessage(data.message);
+                    window.RoomUI?.publishData('chat', { message: data.message });
+                }
+                fileInput.value = '';
+            } catch (err) {
+                MeetMind.toast(err.message, 'danger');
+                fileInput.value = '';
             }
         });
     });

@@ -21,6 +21,10 @@ $router->post('/public-meeting/instant', [PublicController::class, 'instant']);
 $router->get('/join', [PublicController::class, 'joinPrejoin']);
 $router->get('/room', [PublicController::class, 'joinLive']);
 $router->post('/room/chat', [PublicController::class, 'guestChat']);
+$router->post('/room/upload-chat-file', [PublicController::class, 'guestUploadChatFile']);
+$router->get('/room/attachment', [PublicController::class, 'guestAttachment']);
+$router->get('/room/polls', [PublicController::class, 'guestPolls']);
+$router->post('/room/polls/vote', [PublicController::class, 'guestVotePoll']);
 $router->get('/room/ended', [PublicController::class, 'guestLeave']);
 
 // Authentication (GET + POST)
@@ -64,6 +68,7 @@ $router->get('/ai-notes', [IntelligenceController::class, 'aiNotes']);
 $router->post('/ai-notes/update-summary', [IntelligenceController::class, 'updateSummary']);
 $router->post('/ai-notes/generate', [IntelligenceController::class, 'generateSummary']);
 $router->post('/ai-notes/approve-action', [IntelligenceController::class, 'approveAction']);
+$router->post('/ai-notes/send-whatsapp', [IntelligenceController::class, 'sendSummaryWhatsapp']);
 
 $router->get('/transcripts', [IntelligenceController::class, 'transcripts']);
 $router->post('/transcripts/update', [IntelligenceController::class, 'updateTranscript']);
@@ -98,6 +103,13 @@ $router->get('/meeting-room/live', [MeetingRoomController::class, 'live']);
 $router->get('/meeting-room/token', [MeetingRoomController::class, 'token']);
 $router->post('/meeting-room/transcript', [MeetingRoomController::class, 'saveLiveTranscript']);
 $router->post('/meeting-room/chat', [MeetingRoomController::class, 'sendChat']);
+$router->post('/meeting-room/upload-chat-file', [MeetingRoomController::class, 'uploadChatFile']);
+$router->get('/meeting-room/attachment', [MeetingRoomController::class, 'downloadAttachment']);
+$router->get('/meeting-room/polls', [MeetingRoomController::class, 'getPolls']);
+$router->post('/meeting-room/polls/create', [MeetingRoomController::class, 'createPoll']);
+$router->post('/meeting-room/polls/vote', [MeetingRoomController::class, 'votePoll']);
+$router->post('/meeting-room/upload-recording', [MeetingRoomController::class, 'uploadRecording']);
+$router->get('/recordings/stream', [MeetingRoomController::class, 'streamRecording']);
 $router->post('/meeting-room/ask-ai', [MeetingRoomController::class, 'askAi']);
 $router->post('/meeting-room/end', [MeetingRoomController::class, 'endMeeting']);
 $router->get('/meeting-room/ended', [MeetingRoomController::class, 'ended']);
