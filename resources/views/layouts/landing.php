@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="<?= e(asset('vendor/bootstrap.min.css')) ?>" rel="stylesheet">
     <link href="<?= e(asset('css/style.css')) ?>?v=2" rel="stylesheet">
     <link href="<?= e(asset('css/landing.css')) ?>?v=4" rel="stylesheet">
 </head>
@@ -16,8 +16,8 @@
 <?= $content ?>
 <?php \App\Helpers\View::partial('components/toast'); ?>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-<script src="https://unpkg.com/lucide@latest"></script>
+<script src="<?= e(asset('vendor/bootstrap.bundle.min.js')) ?>"></script>
+<script src="<?= e(asset('vendor/lucide.min.js')) ?>"></script>
 <script>window.MM_BASE = <?= json_encode(base_url_prefix()) ?>;</script>
 <script src="<?= e(asset('js/app.js')) ?>"></script>
 <?php if (!empty($pageScripts)): ?>
